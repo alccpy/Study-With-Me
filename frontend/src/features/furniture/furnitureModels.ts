@@ -8,6 +8,10 @@ function part(g: THREE.Group, geo: THREE.BufferGeometry, color: number, x: numbe
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const cyl = (rt: number, rb: number, h: number, seg = 20) => new THREE.CylinderGeometry(rt, rb, h, seg);
 
+function bowl(g: THREE.Group, fill: number, glow = 0) {
+  part(g, cyl(0.2, 0.14, 0.1, 20), 0xd9d2c5, 0, 0.05, 0);
+  const f = part(g, cyl(0.17, 0.17, 0.03, 20), fill, 0, 0.1, 0); (f.material as THREE.MeshStandardMaterial).emissive.setHex(glow);
+}
 type Builder = (g: THREE.Group) => void;
 const BUILDERS: Record<string, Builder> = {
   armchair: (g) => {
@@ -54,6 +58,14 @@ const BUILDERS: Record<string, Builder> = {
     const ring = part(g, new THREE.TorusGeometry(0.28, 0.1, 10, 24), 0xb98a6a, 0, 0.1, 0); ring.rotation.x = Math.PI / 2;
     part(g, cyl(0.28, 0.28, 0.06, 24), 0xe9c9b0, 0, 0.05, 0);
   },
+  // cat items (food and water previews show a bowl; the toys are what lies on the floor)
+  'food-pate': (g) => bowl(g, 0xa8683c),
+  'food-salmon': (g) => { bowl(g, 0xe58a6b); part(g, new THREE.SphereGeometry(0.05, 8, 6), 0xf3b39a, 0.05, 0.14, 0.03); },
+  'water-spring': (g) => bowl(g, 0x7fb7e6, 0x1a3a55),
+  'water-mineral': (g) => { bowl(g, 0x9fd3f2, 0x2a5a7a); part(g, new THREE.SphereGeometry(0.03, 8, 6), 0xffffff, -0.06, 0.13, 0.02); },
+  'toy-yarn': (g) => { part(g, new THREE.SphereGeometry(0.13, 16, 12), 0xd9677a, 0, 0.13, 0); part(g, new THREE.TorusGeometry(0.13, 0.012, 6, 20), 0xb04a5c, 0, 0.13, 0).rotation.x = 0.8; },
+  'toy-mouse': (g) => { const b = part(g, new THREE.SphereGeometry(0.1, 14, 10), 0x9a9a9f, 0, 0.08, 0); b.scale.set(1.3, 0.8, 0.9); part(g, new THREE.SphereGeometry(0.03, 8, 6), 0xe79aa0, 0.13, 0.09, 0.04); part(g, cyl(0.008, 0.008, 0.18, 6), 0x7a7a80, -0.18, 0.05, 0).rotation.z = Math.PI / 2; },
+  'toy-bell': (g) => { const b = part(g, new THREE.SphereGeometry(0.11, 16, 12), 0xf0c24a, 0, 0.11, 0, 0.35); b.castShadow = true; part(g, box(0.16, 0.012, 0.012), 0xb08a22, 0, 0.11, 0.1); },
   crate: (g) => {
     part(g, box(0.6, 0.4, 0.6), 0xb58a5a, 0, 0.2, 0);
     for (const y of [0.08, 0.2, 0.32]) part(g, box(0.62, 0.03, 0.62), 0x8a6240, 0, y, 0);

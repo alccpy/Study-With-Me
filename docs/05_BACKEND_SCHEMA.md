@@ -204,9 +204,11 @@ Limits chosen in Phase 9c (not in the original documents): 100 tasks per room, 8
 
 - GET /cats/{catId}/status (built: owner only)
 
-- POST /cats/{catId}/interactions (not built: waits for the Phase 10 gameplay rules)
+- POST /cats/{catId}/interactions (not built, by choice: the interaction history was skipped in 10d, so there is nothing for it to record; petting, feeding and play already work in the room and over the live channel)
 
-- PATCH /cats/{catId}/items (not built: waits for the Phase 10 gameplay rules)
+- PATCH /cats/{catId}/items (built in 10d: body {food?, water?, toy?}, each the id of an item you own or null to take it off; fields left out stay as they are; 404 if the cat is not yours or the item is not owned, 400 if the item is the wrong kind)
+
+- GET /cats/me/items (added in 10d, approved: what is equipped on your cat; 404 until the cat is saved)
 
 ### Sound presets (added, approved: the schema had the tables but no endpoints)
 
@@ -264,7 +266,14 @@ Phase 10c design notes (additions beyond the documents are marked):
 - Placed solid items block you and the cat. If one lands on you or the cat, you are moved to the nearest free spot.
 - When the host leaves a shared room, what they placed there goes back to their inventory (room_furniture rows are removed and clients get a `reset` event). Hosting passes to the longest-standing member, who starts with an empty room.
 - Table additions: furniture_items has `width`, `depth` and `walkable`; room_furniture has `owner_id` and a nullable `room_id` (null means the owner's personal room); reward_transactions.transaction_type also allows purchase (amount is the price, currency coins).
-- Not in this phase: cat items (food, water, toys), POST /cats/{id}/interactions, PATCH /cats/{id}/items and the interaction history (planned as 10d).
+Phase 10d design notes (cat items):
+
+- Cat items are sold in the same shop as furniture, one of each, and are never used up (the schema's cat_items.quantity is always 1). `furniture_items.kind` is furniture, food, water or toy; food, water and toys cannot be placed in rooms (400).
+- cat_items (cat_id, item_type, quantity, plus furniture_id, added) holds what is equipped: one food, one water, one toy. Nothing equipped means plain kibble and tap water and no toy.
+- Effects (the documents give none; numbers are in migration V11): food and water cheer the cat up by 5 or 10 (food) and 3 or 6 (water) when the bowl is refilled, only if the bowl was below half (so it cannot be farmed); a toy lies on the floor, the bored cat goes and plays with it for 8 seconds and gains 4, 6 or 8 playfulness a second.
+- The cat's needs are still simulated in the browser, so the effects run there; the server stores and validates only what is owned and equipped.
+- The toy is shown in your own view only; other people in a shared room do not see it.
+- Not built: the interaction history (cat_interactions) and POST /cats/{id}/interactions; GET /cats/{id} stays owner-only.
 
 ### Settings
 

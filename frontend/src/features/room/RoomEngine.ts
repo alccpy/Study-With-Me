@@ -10,7 +10,8 @@ import { CAT_START } from './layout';
 import { moveWithCollision, nearestInteractable, type Box } from './spatial';
 import { buildFurniture, disposeGroup } from '../furniture/furnitureModels';
 import { nearestFree, solidBoxes, type PlacedLike } from '../furniture/furnitureLayout';
-import type { PlacedItem } from '../furniture/furnitureApi';
+import type { CatItems, PlacedItem } from '../furniture/furnitureApi';
+import { TOY_SPOT } from './layout';
 
 export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number; name: string; /** name of another person's cat close enough to pet */ nearOther: string | null }
 export interface RoomCallbacks {
@@ -80,6 +81,11 @@ export class RoomEngine {
   private nextSave = 0;
   private colliders: Box[] = COLLIDERS;                       // the room's own furniture plus whatever has been placed
   private furnitureGroup = new THREE.Group();
+  private foodBonus = 0;
+  private waterBonus = 0;
+  private toyModel: THREE.Group | null = null;
+  private toyKey: string | null = null;
+  private toyStrength = 0;
   private debugCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private cb: RoomCallbacks, stored: StoredCat, private uid: string) {
@@ -118,6 +124,21 @@ export class RoomEngine {
   }
 
   /* ---------- public API ---------- */
+  /** What is equipped on your cat (Phase 10d): food and water kinds give a bonus when refilled; a toy lies on the floor and the cat plays with it. */
+  setCatItems(items: CatItems | null) {
+    this.foodBonus = items?.food?.effect ?? 0;
+    this.waterBonus = items?.water?.effect ?? 0;
+    this.toyKey = items?.toy?.assetPath ?? null; this.toyStrength = items?.toy?.effect ?? 0;
+    this.placeToy();
+  }
+  private placeToy() {
+    if (this.toyModel) { this.scene.remove(this.toyModel); disposeGroup(this.toyModel); this.toyModel = null; }
+    if (!this.toyKey) { this.sim.world.toy = null; return; }
+    // the usual spot, or the nearest free one if a placed item is there
+    const p = nearestFree(TOY_SPOT, this.colliders, 0.45);
+    this.toyModel = buildFurniture(this.toyKey); this.toyModel.position.set(p.x, 0, p.z); this.scene.add(this.toyModel);
+    this.sim.world.toy = { x: p.x, z: p.z, strength: this.toyStrength };
+  }
   /** Shows these placed items (replacing any shown before). Solid ones block you and the cat; rugs and the cat bed do not. */
   setFurniture(list: PlacedItem[]) {
     for (const c of [...this.furnitureGroup.children]) { this.furnitureGroup.remove(c); disposeGroup(c); }
@@ -129,6 +150,7 @@ export class RoomEngine {
     const placed = solidBoxes(list as PlacedLike[]);
     this.colliders = [...COLLIDERS, ...placed];
     this.sim.world.colliders = this.colliders;
+    if (this.toyKey) this.placeToy();
     // if a placed item now stands where you or the cat are, step out of it (only placed items are checked: you may be sitting at the desk, the cat on its tree)
     this.pos = nearestFree(this.pos, placed, PLAYER_RADIUS);
     this.player.group.position.set(this.pos.x, 0, this.pos.z);
@@ -160,8 +182,8 @@ export class RoomEngine {
     }
     return best;
   }
-  feedCat() { if (this.catNear()) { this.sim.feed(); this.cb.onMessage('Food bowl filled'); this.emitCat(true); } }
-  waterCat() { if (this.catNear()) { this.sim.water(); this.cb.onMessage('Water bowl filled'); this.emitCat(true); } }
+  feedCat() { if (this.catNear()) { this.sim.feed(this.foodBonus); this.cb.onMessage('Food bowl filled'); this.emitCat(true); } }
+  waterCat() { if (this.catNear()) { this.sim.water(this.waterBonus); this.cb.onMessage('Water bowl filled'); this.emitCat(true); } }
   toggleWand() { this.wandOn = !this.wandOn; this.wandBall.visible = this.wandLine.visible = this.wandOn; this.cb.onMessage(this.wandOn ? 'Wand ready: move the pointer over the room' : 'Wand put away'); this.emitCat(true); }
   setCatVariant(id: number) {
     if (id === this.variantId) return;

@@ -8,7 +8,7 @@ import type { Needs } from '../cat/catSim';
 import { useProductivity } from '../productivity/ProductivityProvider';
 import { activityStatus, applyEvent, LiveRoom, type ConnState, type LivePlayer, type RoomEvent } from '../social/liveRoom';
 import RoomTools from '../social/RoomTools';
-import { getLayout } from '../furniture/furnitureApi';
+import { getCatItems, getLayout } from '../furniture/furnitureApi';
 import { flushCat, loadCat, MAX_CAT_NAME, validateCatName } from '../cat/storage';
 import { MOODS, type Mood } from './moods';
 import { RoomEngine, type CameraMode, type CatInfo } from './RoomEngine';
@@ -106,6 +106,14 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   }, [players, engineUp]);
 
   useEffect(() => { engine.current?.setReducedMotion(reducedMotion); }, [reducedMotion, ok]);
+
+  // What is equipped on your cat (food, water, toy). Your own cat only; the toy shows in your own view.
+  useEffect(() => {
+    if (!engineUp || !uid) return;
+    let alive = true;
+    void getCatItems().then((i) => { if (alive) engine.current?.setCatItems(i); }).catch(() => undefined);   // no cat saved yet: plain food and water
+    return () => { alive = false; };
+  }, [engineUp, uid]);
 
   // Furniture: your own room's layout, or the shared room's (the host's). Loaded once the room is up, and again whenever the host changes it.
   useEffect(() => {

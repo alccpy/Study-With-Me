@@ -42,7 +42,11 @@ XP, coins, levels, the study streak and three daily quests, all decided by the s
 
 ## Furniture (Phase 10c)
 
-The Customization page has a shop (12 simple code-built items, bought with coins, one of each, purchases final), an inventory and a top-down room editor. Items can be placed in your personal room and in shared rooms you host; everyone in a shared room sees the host's furniture. Solid items block you and your cat; rugs and the cat bed do not. Cat items (food, water, toys) are Phase 10d.
+The Customization page has a shop (12 simple code-built items, bought with coins, one of each, purchases final), an inventory and a top-down room editor. Items can be placed in your personal room and in shared rooms you host; everyone in a shared room sees the host's furniture. Solid items block you and your cat; rugs and the cat bed do not. 
+
+## Cat items (Phase 10d)
+
+The same shop sells food, water and toys for your cat (one of each, never used up). Use one of each from the Inventory tab. Better food and water cheer the cat up when you refill a low bowl; a toy lies on the floor of your room and a bored cat plays with it. The interaction history was skipped on request.
 
 ## Cats in shared rooms (Phase 9d)
 

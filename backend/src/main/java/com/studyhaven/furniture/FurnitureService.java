@@ -23,9 +23,9 @@ public class FurnitureService {
     public static final double HALF_W = 5.0, HALF_D = 4.0;          // the room is 10 x 8, centred on the origin
     private static final double EPS = 1e-6;
 
-    public record Item(UUID id, String name, String category, String description, long price, String assetPath, double width, double depth, boolean walkable, boolean owned) {}
+    public record Item(UUID id, String name, String category, String description, long price, String assetPath, double width, double depth, boolean walkable, String kind, int effect, boolean owned) {}
     public record Placed(UUID inventoryId, UUID furnitureId, String name, String assetPath, double width, double depth, boolean walkable, double x, double z, double rotationY) {}
-    public record OwnedItem(UUID inventoryId, UUID furnitureId, String name, String category, String assetPath, double width, double depth, boolean walkable, boolean placed, UUID placedInRoom) {}
+    public record OwnedItem(UUID inventoryId, UUID furnitureId, String name, String category, String assetPath, double width, double depth, boolean walkable, String kind, int effect, boolean placed, UUID placedInRoom, boolean equipped) {}
     public record Purchase(UUID inventoryId, UUID furnitureId, long coinsLeft) {}
     public record Place(Double x, Double z, Double rotationY) {}
 
@@ -39,16 +39,17 @@ public class FurnitureService {
     public List<Item> catalogue(UUID me) {
         return jdbc.query("select f.*, exists(select 1 from user_inventory i where i.user_id = ? and i.furniture_id = f.id) as owned from furniture_items f where f.available order by f.price, f.name",
             (rs, n) -> new Item(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("category"), rs.getString("description"), rs.getLong("price"), rs.getString("asset_path"),
-                rs.getDouble("width"), rs.getDouble("depth"), rs.getBoolean("walkable"), rs.getBoolean("owned")), me);
+                rs.getDouble("width"), rs.getDouble("depth"), rs.getBoolean("walkable"), rs.getString("kind"), rs.getInt("effect"), rs.getBoolean("owned")), me);
     }
 
     public List<OwnedItem> inventory(UUID me) {
         return jdbc.query("""
-            select i.id as inv, f.id as fid, f.name, f.category, f.asset_path, f.width, f.depth, f.walkable, rf.id as placed_id, rf.room_id
+            select i.id as inv, f.id as fid, f.name, f.category, f.asset_path, f.width, f.depth, f.walkable, f.kind, f.effect, rf.id as placed_id, rf.room_id,
+                   exists(select 1 from cat_items ci join cats c on c.id = ci.cat_id where c.owner_id = i.user_id and ci.furniture_id = f.id) as equipped
             from user_inventory i join furniture_items f on f.id = i.furniture_id left join room_furniture rf on rf.inventory_id = i.id
             where i.user_id = ? order by i.purchased_at, f.name""",
             (rs, n) -> new OwnedItem(rs.getObject("inv", UUID.class), rs.getObject("fid", UUID.class), rs.getString("name"), rs.getString("category"), rs.getString("asset_path"),
-                rs.getDouble("width"), rs.getDouble("depth"), rs.getBoolean("walkable"), rs.getObject("placed_id") != null, rs.getObject("room_id", UUID.class)), me);
+                rs.getDouble("width"), rs.getDouble("depth"), rs.getBoolean("walkable"), rs.getString("kind"), rs.getInt("effect"), rs.getObject("placed_id") != null, rs.getObject("room_id", UUID.class), rs.getBoolean("equipped")), me);
     }
 
     @Transactional
@@ -78,6 +79,7 @@ public class FurnitureService {
     public Placed place(UUID me, UUID roomId, UUID inventoryId, Place p) {
         if (roomId != null) requireHost(me, roomId);
         Map<String, Object> item = ownedItem(me, inventoryId);
+        requireFurniture(item);
         if (p == null || p.x() == null || p.z() == null) throw ApiException.badRequest("x", "Give a position.");
         double rot = quarterTurns(p.rotationY());
         double w = ((Number) item.get("width")).doubleValue(), d = ((Number) item.get("depth")).doubleValue();
@@ -137,9 +139,13 @@ public class FurnitureService {
     }
 
     private Map<String, Object> ownedItem(UUID me, UUID inventoryId) {
-        List<Map<String, Object>> r = jdbc.queryForList("select i.furniture_id, f.name, f.asset_path, f.width, f.depth, f.walkable from user_inventory i join furniture_items f on f.id = i.furniture_id where i.id = ? and i.user_id = ?", inventoryId, me);
+        List<Map<String, Object>> r = jdbc.queryForList("select i.furniture_id, f.name, f.asset_path, f.width, f.depth, f.walkable, f.kind from user_inventory i join furniture_items f on f.id = i.furniture_id where i.id = ? and i.user_id = ?", inventoryId, me);
         if (r.isEmpty()) throw ApiException.notFound("You don't own that item.");
         return r.get(0);
+    }
+    /** Cat items go on the cat, not in a room. */
+    private static void requireFurniture(Map<String, Object> item) {
+        if (!"furniture".equals(item.get("kind"))) throw ApiException.badRequest("inventoryId", "That item goes on your cat, not in a room.");
     }
 
     /** Only quarter turns are allowed, so footprints stay axis-aligned. */

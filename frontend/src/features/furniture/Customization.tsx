@@ -5,17 +5,38 @@ import { useRewards } from '../rewards/RewardsProvider';
 import { COLLIDERS, ROOM } from '../room/layout';
 import { boxOf, firstFreeSpot, problemWith, PROBLEM_TEXT, snap, turn, type PlacedLike } from './furnitureLayout';
 import {
-  buyFurniture, explainFurniture, getInventory, getLayout, getShop, placeItem, removeItem,
+  buyFurniture, equipCatItems, explainFurniture, getInventory, getLayout, getShop, placeItem, removeItem,
   type OwnedItem, type PlacedItem, type ShopItem, type Where,
 } from './furnitureApi';
 import { previewFor } from './furniturePreview';
 import { getRooms, type Room } from '../social/socialApi';
 
-const GLYPH: Record<string, string> = { furniture: '🛋️', seating: '🪑', tables: '🪵', storage: '📚', lighting: '💡', plants: '🪴', rugs: '🧶', pet: '🐾' };
+const effectText = (i: { kind: string; effect: number }) =>
+  i.kind === 'food' || i.kind === 'water' ? `Cheers your cat up by ${i.effect} when the bowl is refilled.` : i.kind === 'toy' ? `Your cat gains ${i.effect} playfulness a second while playing.` : '';
+const GLYPH: Record<string, string> = { 'cat food': '🥫', 'cat water': '💧', 'cat toy': '🧶', furniture: '🛋️', seating: '🪑', tables: '🪵', storage: '📚', lighting: '💡', plants: '🪴', rugs: '🧶', pet: '🐾' };
 
 function Picture({ item }: { item: { assetPath: string; width: number; depth: number; category: string; name: string } }) {
   const url = useMemo(() => previewFor(item.assetPath, item), [item]);
   return url ? <img className="furn-pic" src={url} alt="" width={80} height={80} /> : <span className="furn-pic glyph" aria-hidden="true">{GLYPH[item.category] ?? '🪑'}</span>;
+}
+
+function ShopList({ items, label, coins, busy, buy }: { items: ShopItem[]; label: string; coins?: number; busy: boolean; buy: (i: ShopItem) => Promise<void> }) {
+  return (
+    <ul className="plain-list furn-grid" aria-label={label}>
+      {items.map((i) => (
+        <li key={i.id} className="furn-card">
+          <Picture item={i} />
+          <b>{i.name}</b>
+          <span className="small muted">{i.description}</span>
+          {i.kind !== 'furniture' && <span className="small">{effectText(i)}</span>}
+          <span className="small">{i.price} coins</span>
+          {i.owned ? <span className="quest-done">Owned</span>
+            : <button className="btn btn-primary" disabled={busy || (coins !== undefined && coins < i.price)} aria-label={`Buy ${i.name} for ${i.price} coins`} onClick={() => void buy(i)}>
+              {coins !== undefined && coins < i.price ? `Need ${i.price - coins} more` : 'Buy'}</button>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 type Tab = 'shop' | 'inventory' | 'editor';
@@ -42,6 +63,14 @@ export default function Customization() {
     finally { setBusy(false); load(); }
   };
 
+  const equip = async (i: OwnedItem) => {
+    if (busy || i.kind === 'furniture') return;
+    setBusy(true); setError(''); setNotice('');
+    try { await equipCatItems({ [i.kind]: i.equipped ? null : i.furnitureId }); setNotice(i.equipped ? `${i.name} taken off.` : `Your cat will use ${i.name}.`); }
+    catch (e) { setError((e as { status?: number }).status === 404 ? 'Open your study room once so your cat is saved, then try again.' : explainFurniture(e)); }
+    finally { setBusy(false); load(); }
+  };
+
   return (
     <>
       <h1>Customization</h1>
@@ -53,38 +82,34 @@ export default function Customization() {
       <p role="alert" className="form-error">{error}</p>
       <p role="status" className="muted">{notice}</p>
       {tab === 'shop' && (
-        <Card title="Furniture shop">
-          {!shop ? <p className="muted">Loading…</p> : (
-            <ul className="plain-list furn-grid" aria-label="Shop items">
-              {shop.map((i) => (
-                <li key={i.id} className="furn-card">
-                  <Picture item={i} />
-                  <b>{i.name}</b>
-                  <span className="small muted">{i.description}</span>
-                  <span className="small">{i.price} coins</span>
-                  {i.owned ? <span className="quest-done">Owned</span>
-                    : <button className="btn btn-primary" disabled={busy || (summary ? summary.coins < i.price : false)} aria-label={`Buy ${i.name} for ${i.price} coins`} onClick={() => void buy(i)}>
-                      {summary && summary.coins < i.price ? `Need ${i.price - summary.coins} more` : 'Buy'}</button>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <>
+          <Card title="Furniture shop">
+            {!shop ? <p className="muted">Loading…</p> : <ShopList items={shop.filter((i) => i.kind === 'furniture')} label="Shop items" coins={summary?.coins} busy={busy} buy={buy} />}
+          </Card>
+          <Card title="Cat shop">
+            {!shop ? <p className="muted">Loading…</p> : <ShopList items={shop.filter((i) => i.kind !== 'furniture')} label="Cat shop items" coins={summary?.coins} busy={busy} buy={buy} />}
+          </Card>
+        </>
       )}
       {tab === 'inventory' && (
-        <Card title="Your furniture">
-          {!inv ? <p className="muted">Loading…</p> : inv.length === 0 ? <p className="muted">You do not own any furniture yet. Visit the shop.</p> : (
+        <Card title="Your things">
+          {!inv ? <p className="muted">Loading…</p> : inv.length === 0 ? <p className="muted">You do not own anything yet. Visit the shop.</p> : (
             <ul className="plain-list furn-grid" aria-label="Owned items">
               {inv.map((i) => (
                 <li key={i.inventoryId} className="furn-card">
                   <Picture item={i} />
                   <b>{i.name}</b>
-                  <span className="small muted">{i.placed ? (i.placedInRoom ? 'Placed in a shared room' : 'Placed in your room') : 'In storage'}</span>
+                  {i.kind === 'furniture'
+                    ? <span className="small muted">{i.placed ? (i.placedInRoom ? 'Placed in a shared room' : 'Placed in your room') : 'In storage'}</span>
+                    : <>
+                      <span className="small muted">{effectText(i)}</span>
+                      <button className="btn btn-secondary" disabled={busy} aria-pressed={i.equipped} aria-label={`${i.equipped ? 'Take off' : 'Use'} ${i.name}`} onClick={() => void equip(i)}>{i.equipped ? 'In use · take off' : 'Use for my cat'}</button>
+                    </>}
                 </li>
               ))}
             </ul>
           )}
-          {inv && inv.length > 0 && <p className="small muted">Use the Room editor to place items.</p>}
+          {inv && inv.length > 0 && <p className="small muted">Furniture is placed in the Room editor. Food, water and a toy are used on your cat; a new one replaces the one before. Without any, your cat has plain kibble and tap water.</p>}
         </Card>
       )}
       {tab === 'editor' && <Editor inventory={inv} reload={load} />}
@@ -113,7 +138,7 @@ function Editor({ inventory, reload }: { inventory: OwnedItem[] | null; reload: 
 
   const placedIds = new Set((layout ?? []).map((p) => p.inventoryId));
   // items placed somewhere else can be moved here too (an item lives in one place at a time)
-  const unplaced = (inventory ?? []).filter((i) => !placedIds.has(i.inventoryId));
+  const unplaced = (inventory ?? []).filter((i) => i.kind === 'furniture' && !placedIds.has(i.inventoryId));
   const selected = (layout ?? []).find((p) => p.inventoryId === sel) ?? null;
   const asLike = (l: PlacedItem[]): PlacedLike[] => l;
 
@@ -196,7 +221,7 @@ function Editor({ inventory, reload }: { inventory: OwnedItem[] | null; reload: 
               </div>
               <p role="status" className="small form-error">{drag && dragProblem ? PROBLEM_TEXT[dragProblem] : msg}</p>
               <h3>Place from your inventory</h3>
-              {unplaced.length === 0 ? <p className="muted small">{(inventory ?? []).length === 0 ? 'Buy something in the shop first.' : 'Everything you own is placed here.'}</p> : (
+              {unplaced.length === 0 ? <p className="muted small">{(inventory ?? []).filter((i) => i.kind === 'furniture').length === 0 ? 'Buy some furniture in the shop first.' : 'Everything you own is placed here.'}</p> : (
                 <ul className="plain-list furn-list" aria-label="Items to place">
                   {unplaced.map((i) => (
                     <li key={i.inventoryId}>

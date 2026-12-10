@@ -70,9 +70,11 @@ class FurnitureIntegrationTest {
 
     // ---------- shop ----------
 
-    @Test void theCatalogueHasTwelveItemsAndNothingIsOwnedAtFirst() throws Exception {
+    @Test void theCatalogueHasTwelveFurnitureAndSevenCatItemsAndNothingIsOwnedAtFirst() throws Exception {
         JsonNode c = body(send(get("/api/v1/furniture"), ta, null).andExpect(status().isOk()));
-        assertEquals(12, c.size());
+        assertEquals(19, c.size());   // 12 furniture + 7 cat items
+        long furn = 0; for (JsonNode i : c) if (i.get("kind").asText().equals("furniture")) furn++;
+        assertEquals(12, furn);
         for (JsonNode i : c) assertFalse(i.get("owned").asBoolean());
         assertEquals(0, body(send(get("/api/v1/inventory"), ta, null)).size());
     }
@@ -243,6 +245,59 @@ class FurnitureIntegrationTest {
         assertEquals(1, inv.size()); assertFalse(inv.get(0).get("placed").asBoolean());      // still owned
         verify(broadcaster, atLeastOnce()).publish(argThat(e -> e.type().equals("furniture.updated") && ((Map<?, ?>) e.payload()).get("action").equals("reset")));
         send(delete("/api/v1/rooms/" + room + "/furniture/" + lamp), ta, null).andExpect(status().isNotFound());   // a is no longer a member
+    }
+
+    // ---------- cat items (10d) ----------
+
+    String saveCat(String t) throws Exception { return body(send(put("/api/v1/cats/me"), t, "{\"variantId\":1,\"name\":\"Mochi\"}").andExpect(status().isOk())).get("id").asText(); }
+
+    @Test void catItemsAreBoughtLikeFurnitureButCannotBePlacedInARoom() throws Exception {
+        String pate = own(ta, "a@x.com", "food-pate");
+        place(ta, ME, pate, 0, 0, 0).andExpect(status().isBadRequest());
+        String room = newRoom(ta);
+        place(ta, "/api/v1/rooms/" + room + "/furniture", pate, 0, 0, 0).andExpect(status().isBadRequest());
+        JsonNode inv = body(send(get("/api/v1/inventory"), ta, null));
+        assertEquals("food", inv.get(0).get("kind").asText()); assertEquals(5, inv.get(0).get("effect").asInt()); assertFalse(inv.get(0).get("equipped").asBoolean());
+    }
+
+    @Test void equippingFoodWaterAndAToyAndTakingThemOff() throws Exception {
+        String cat = saveCat(ta);
+        JsonNode none = body(send(get("/api/v1/cats/me/items"), ta, null).andExpect(status().isOk()));
+        assertTrue(none.get("food").isNull() && none.get("water").isNull() && none.get("toy").isNull());
+        own(ta, "a@x.com", "food-salmon"); own(ta, "a@x.com", "water-spring"); own(ta, "a@x.com", "toy-mouse");
+        String body = "{\"food\":\"" + furniture("food-salmon") + "\",\"water\":\"" + furniture("water-spring") + "\",\"toy\":\"" + furniture("toy-mouse") + "\"}";
+        JsonNode r = body(send(patch("/api/v1/cats/" + cat + "/items"), ta, body).andExpect(status().isOk()));
+        assertEquals("food-salmon", r.get("food").get("assetPath").asText()); assertEquals(10, r.get("food").get("effect").asInt());
+        assertEquals(3, r.get("water").get("effect").asInt()); assertEquals("toy-mouse", r.get("toy").get("assetPath").asText());
+        assertEquals("toy-mouse", body(send(get("/api/v1/cats/me/items"), ta, null)).get("toy").get("assetPath").asText());
+        assertTrue(body(send(get("/api/v1/inventory"), ta, null)).findValues("equipped").stream().anyMatch(JsonNode::asBoolean));
+        // a field that is left out stays as it was; null takes it off
+        JsonNode r2 = body(send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"toy\":null}").andExpect(status().isOk()));
+        assertTrue(r2.get("toy").isNull()); assertFalse(r2.get("food").isNull());
+        // switching food replaces the old one
+        own(ta, "a@x.com", "food-pate");
+        JsonNode r3 = body(send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"food\":\"" + furniture("food-pate") + "\"}").andExpect(status().isOk()));
+        assertEquals("food-pate", r3.get("food").get("assetPath").asText());
+    }
+
+    @Test void youCanOnlyEquipWhatYouOwnInTheRightSlot() throws Exception {
+        String cat = saveCat(ta);
+        coins("a@x.com", 1000);
+        send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"food\":\"" + furniture("food-pate") + "\"}").andExpect(status().isNotFound());   // not owned
+        own(ta, "a@x.com", "toy-yarn"); own(ta, "a@x.com", "armchair");
+        send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"food\":\"" + furniture("toy-yarn") + "\"}").andExpect(status().isBadRequest());     // a toy is not food
+        send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"toy\":\"" + furniture("armchair") + "\"}").andExpect(status().isBadRequest());     // furniture is not a toy
+        send(patch("/api/v1/cats/" + cat + "/items"), ta, "{\"toy\":\"nope\"}").andExpect(status().isBadRequest());
+        // someone else's cat is not found, and so is trying with someone else's purchase
+        String tb2 = tb; saveCat(tb2);
+        send(patch("/api/v1/cats/" + cat + "/items"), tb2, "{\"toy\":null}").andExpect(status().isNotFound());
+        own(tb2, "b@x.com", "toy-bell");
+        String bcat = body(send(get("/api/v1/cats/me"), tb2, null)).get("id").asText();
+        send(patch("/api/v1/cats/" + bcat + "/items"), tb2, "{\"toy\":\"" + furniture("toy-yarn") + "\"}").andExpect(status().isNotFound());       // yarn ball is a's
+    }
+
+    @Test void withNoCatThereAreNoItemsToEquip() throws Exception {
+        send(get("/api/v1/cats/me/items"), ta, null).andExpect(status().isNotFound());
     }
 
     @Test void requestsNeedALogin() throws Exception {

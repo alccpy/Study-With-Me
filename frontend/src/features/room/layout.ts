@@ -33,3 +33,6 @@ export const SEAT = { x: -2.5, z: -2.45 };
 export const FOOD_BOWL = { x: 1.2, z: 3.6, approach: { x: 1.2, z: 3.05 } };
 export const WATER_BOWL = { x: 1.9, z: 3.6, approach: { x: 1.9, z: 3.05 } };
 export const CAT_START = { x: 2.5, z: 1.5 };
+
+/** Where a cat toy lies (Phase 10d); moved to the nearest free spot if a placed item is in the way. */
+export const TOY_SPOT = { x: -1.2, z: 2.4 };

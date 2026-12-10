@@ -170,3 +170,38 @@ describe('variants', () => {
     for (const [, set] of byBreed) expect(set.size).toBe(6);
   });
 });
+
+describe('cat items (Phase 10d)', () => {
+  it('a better food or water cheers the cat up, but only when the bowl was really low', () => {
+    const s = mk(); s.needs.happiness = 50;
+    s.world.food.amount = 20; s.feed(10);
+    expect(s.needs.happiness).toBe(60); expect(s.world.food.amount).toBe(100);
+    s.feed(10);                                   // the bowl was full: no bonus
+    expect(s.needs.happiness).toBe(60);
+    s.world.water.amount = 0; s.water(6);
+    expect(s.needs.happiness).toBe(66);
+  });
+  it('plain food gives no bonus', () => {
+    const s = mk(); s.needs.happiness = 50; s.world.food.amount = 0; s.feed();
+    expect(s.needs.happiness).toBe(50);
+  });
+  it('a bored cat goes to its toy and plays, gaining playfulness', () => {
+    const s = mk(5); s.world.toy = { x: -1.2, z: 2.4, strength: 8 }; s.needs.playfulness = 20;
+    const seen = run(s, 120);
+    expect(seen.has('PLAYING')).toBe(true);
+    expect(s.needs.playfulness).toBeGreaterThan(40);
+  });
+  it('with no toy it never plays by itself', () => {
+    const s = mk(5); s.needs.playfulness = 20;
+    expect(run(s, 120).has('PLAYING')).toBe(false);
+  });
+  it('petting interrupts toy play', () => {
+    const s = mk(5); s.world.toy = { x: -1.2, z: 2.4, strength: 8 }; s.needs.playfulness = 20;
+    for (let t = 0; t < 120 && s.state !== 'PLAYING'; t += 0.1) s.update(0.1, ctx());
+    expect(s.state).toBe('PLAYING');
+    s.pet();
+    expect(s.state).toBe('BEING_PETTED');
+    s.update(0.1, ctx());
+    expect(s.state).toBe('BEING_PETTED');
+  });
+});

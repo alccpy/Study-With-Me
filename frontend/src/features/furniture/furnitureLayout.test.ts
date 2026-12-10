@@ -62,8 +62,8 @@ describe('placed furniture and the people walking around it', () => {
 });
 
 describe('models', () => {
-  it('has a model for each of the twelve shop items', () => {
-    for (const k of ['armchair', 'beanbag', 'cushion', 'side-table', 'bookshelf', 'floor-lamp', 'fern', 'tall-plant', 'round-rug', 'striped-rug', 'cat-bed', 'crate']) expect(hasModel(k)).toBe(true);
-    expect(MODEL_KEYS).toHaveLength(12);
+  it('has a model for each of the twelve furniture items and seven cat items', () => {
+    for (const k of ['armchair', 'beanbag', 'cushion', 'side-table', 'bookshelf', 'floor-lamp', 'fern', 'tall-plant', 'round-rug', 'striped-rug', 'cat-bed', 'crate', 'food-pate', 'food-salmon', 'water-spring', 'water-mineral', 'toy-yarn', 'toy-mouse', 'toy-bell']) expect(hasModel(k)).toBe(true);
+    expect(MODEL_KEYS).toHaveLength(19);
   });
 });

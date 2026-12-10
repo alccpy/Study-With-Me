@@ -1,7 +1,9 @@
 import { api } from '../../services/http';
 
-export interface ShopItem { id: string; name: string; category: string; description: string; price: number; assetPath: string; width: number; depth: number; walkable: boolean; owned: boolean }
-export interface OwnedItem { inventoryId: string; furnitureId: string; name: string; category: string; assetPath: string; width: number; depth: number; walkable: boolean; placed: boolean; placedInRoom: string | null }
+/** furniture goes in rooms; food, water and toys go on the cat. */
+export type ItemKind = 'furniture' | 'food' | 'water' | 'toy';
+export interface ShopItem { id: string; name: string; category: string; description: string; price: number; assetPath: string; width: number; depth: number; walkable: boolean; kind: ItemKind; effect: number; owned: boolean }
+export interface OwnedItem { inventoryId: string; furnitureId: string; name: string; category: string; assetPath: string; width: number; depth: number; walkable: boolean; kind: ItemKind; effect: number; placed: boolean; placedInRoom: string | null; equipped: boolean }
 export interface PlacedItem { inventoryId: string; furnitureId: string; name: string; assetPath: string; width: number; depth: number; walkable: boolean; x: number; z: number; rotationY: number }
 export interface PlaceRequest { x: number; z: number; rotationY: number }
 
@@ -16,6 +18,15 @@ export const buyFurniture = (furnitureId: string) => api<{ inventoryId: string; 
 export const getLayout = (w: Where) => api<PlacedItem[]>(base(w));
 export const placeItem = (w: Where, inventoryId: string, p: PlaceRequest) => api<PlacedItem>(`${base(w)}/${inventoryId}`, { method: 'PUT', body: p });
 export const removeItem = (w: Where, inventoryId: string) => api(`${base(w)}/${inventoryId}`, { method: 'DELETE' });
+
+export interface Equipped { furnitureId: string; name: string; assetPath: string; effect: number }
+export interface CatItems { food: Equipped | null; water: Equipped | null; toy: Equipped | null }
+export const getCatItems = () => api<CatItems>('/cats/me/items');
+/** Equip (an owned item id) or take off (null) the cat's food, water or toy. Fields left out stay as they are. */
+export async function equipCatItems(change: Partial<Record<'food' | 'water' | 'toy', string | null>>) {
+  const cat = await api<{ id: string }>('/cats/me');
+  return api<CatItems>(`/cats/${cat.id}/items`, { method: 'PATCH', body: change });
+}
 
 export function explainFurniture(e: unknown): string {
   const x = e as { status?: number; code?: string; message?: string };

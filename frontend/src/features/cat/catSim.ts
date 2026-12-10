@@ -15,13 +15,17 @@ export interface Spot {
   perch?: { x: number; y: number; z: number }; // elevated resting place reached with a hop
   face: number;                          // heading when using the spot
 }
-export interface CatWorld { colliders: Box[]; bounds: Box; food: Bowl; water: Bowl; spots: Spot[] }
+/** A toy lying on the floor (Phase 10d). strength = playfulness gained per second while playing with it. */
+export interface Toy { x: number; z: number; strength: number }
+export interface CatWorld { colliders: Box[]; bounds: Box; food: Bowl; water: Bowl; spots: Spot[]; toy?: Toy | null }
 export interface CatContext { player: Point; wand: { active: boolean; x: number; z: number } }
 export interface CatSnapshot {
   needs: Needs; x: number; z: number; y: number; heading: number; perchId: string | null;
   foodAmount: number; waterAmount: number; savedAt: number;
 }
 
+export const REFILL_BONUS_BELOW = 50;
+export const TOY_PLAY_SECONDS = 8;
 export const THRESHOLD = 35;              // a need below this makes the cat act on it
 const RATE = { hunger: 0.05, thirst: 0.065, energy: 0.03, playfulness: 0.045 }; // points per second
 const WALK = 1.4, RUN = 3.2, RADIUS = 0.22;
@@ -30,7 +34,7 @@ const OFFLINE_FACTOR = 0.25, OFFLINE_FLOOR = 45, OFFLINE_MAX_S = 8 * 3600;
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-interface Intent { then: CatState; spot?: Spot; face?: number; duration?: number }
+interface Intent { then: CatState; spot?: Spot; face?: number; duration?: number; toy?: boolean }
 interface Hop { t: number; dur: number; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; done: () => void }
 
 export class CatSim {
@@ -50,6 +54,7 @@ export class CatSim {
   private replanT = 0;
   private stuckT = 0;
   private pounceT = 0;
+  private toyMode = false;     // playing with the toy on the floor rather than the wand
 
   constructor(public world: CatWorld, private rng: () => number = Math.random) {}
 
@@ -57,11 +62,12 @@ export class CatSim {
   pet() {
     if (this.hop) return;
     this.path = []; this.intent = null; this.speed = 0;
-    this.state = 'BEING_PETTED';
+    this.state = 'BEING_PETTED'; this.toyMode = false;
     this.timer = 3;
   }
-  feed() { this.world.food.amount = 100; }
-  water() { this.world.water.amount = 100; }
+  /** Refills the bowl. A better food or water also cheers the cat up, but only when the bowl was really running low (so it cannot be farmed). */
+  feed(bonus = 0) { if (this.world.food.amount < REFILL_BONUS_BELOW) this.needs.happiness = clamp(this.needs.happiness + bonus); this.world.food.amount = 100; }
+  water(bonus = 0) { if (this.world.water.amount < REFILL_BONUS_BELOW) this.needs.happiness = clamp(this.needs.happiness + bonus); this.world.water.amount = 100; }
 
   /* ---------- persistence ---------- */
   snapshot(now = Date.now()): CatSnapshot {
@@ -96,7 +102,7 @@ export class CatSim {
     this.attentionCooldown = Math.max(0, this.attentionCooldown - dt);
     this.speed = 0;
     if (this.hop) { this.advanceHop(dt); return; }
-    if (this.state !== 'PLAYING') this.pounce = 0;
+    if (this.state !== 'PLAYING') { this.pounce = 0; this.toyMode = false; }
     if (this.shouldPlay(ctx)) this.beginPlay();
 
     switch (this.state) {
@@ -114,7 +120,7 @@ export class CatSim {
         this.timer -= dt;
         if (this.timer <= 0) this.think();
         break;
-      case 'PLAYING': this.play(dt, ctx); break;
+      case 'PLAYING': if (this.toyMode) this.playToy(dt); else this.play(dt, ctx); break;
       case 'SEEKING_ATTENTION': this.seek(dt, ctx); break;
       default:
         this.timer -= dt;
@@ -148,6 +154,11 @@ export class CatSim {
     const unmet = (n.hunger < THRESHOLD && w.food.amount <= 0) || (n.thirst < THRESHOLD && w.water.amount <= 0);
     if ((n.playfulness < 30 || unmet) && this.attentionCooldown <= 0) {
       this.state = 'SEEKING_ATTENTION'; this.timer = 15; this.replanT = 0; return;
+    }
+    const toy = w.toy;
+    if (toy && n.playfulness < 55 && n.energy > 25 && n.hunger > 20 && n.thirst > 20 && r() < 0.5) {
+      const approach = { x: toy.x, z: toy.z + 0.5 };
+      if (!isBlocked(approach.x, approach.z, RADIUS, w.colliders, w.bounds)) return this.goTo(approach, { then: 'PLAYING', face: Math.PI, duration: TOY_PLAY_SECONDS, toy: true });
     }
     const roll = r() * 100;
     if (roll < 30) return this.wander();
@@ -209,7 +220,7 @@ export class CatSim {
     if (!it) return this.think();
     if (it.face !== undefined) this.heading = it.face;
     if ((it.then === 'EATING' && this.world.food.amount <= 0) || (it.then === 'DRINKING' && this.world.water.amount <= 0)) return this.think();
-    const begin = () => { this.state = it.then; this.timer = it.duration ?? (it.then === 'EATING' || it.then === 'DRINKING' ? 15 : 3); };
+    const begin = () => { this.toyMode = !!it.toy && !!this.world.toy; this.state = it.then; this.timer = it.duration ?? (it.then === 'EATING' || it.then === 'DRINKING' ? 15 : 3); };
     if (it.spot?.perch && it.spot.kind === 'rest') {
       const sp = it.spot;
       return this.startHop({ ...sp.perch! }, () => { this.perchId = sp.id; if (it.face !== undefined) this.heading = it.face; begin(); });
@@ -272,7 +283,20 @@ export class CatSim {
       const here = this.world.spots.find((s) => s.id === this.perchId)!;
       return this.startHop({ x: here.approach.x, y: 0, z: here.approach.z }, () => { this.perchId = null; });
     }
-    this.path = []; this.intent = null; this.state = 'PLAYING'; this.pounceT = 0;
+    this.path = []; this.intent = null; this.state = 'PLAYING'; this.toyMode = false; this.pounceT = 0;
+  }
+  private playToy(dt: number) {
+    const n = this.needs, t = this.world.toy;
+    if (!t) { this.toyMode = false; return this.think(); }
+    n.energy = clamp(n.energy - 0.8 * dt);
+    n.playfulness = clamp(n.playfulness + t.strength * dt);
+    n.happiness = clamp(n.happiness + 3 * dt);
+    this.pounceT += dt;
+    const c = this.pounceT % 1.4;
+    this.pounce = c < 0.5 ? Math.sin((c / 0.5) * Math.PI) : 0;
+    this.turn(Math.atan2(t.x - this.pos.x, t.z - this.pos.z), dt);
+    this.timer -= dt;
+    if (this.timer <= 0 || n.energy < 8) { this.pounce = 0; this.toyMode = false; this.attentionCooldown = 0; this.think(); }
   }
   private play(dt: number, ctx: CatContext) {
     const n = this.needs, w = ctx.wand;
