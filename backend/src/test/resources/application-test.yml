@@ -1,0 +1,8 @@
+app:
+  jwt:
+    secret: test-only-secret-test-only-secret-0123456789
+  cookie:
+    secure: false
+  security:
+    bcrypt-strength: 4
+  base-url: http://localhost:5173

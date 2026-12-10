@@ -14,6 +14,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,6 +25,7 @@ class HealthControllerTest {
 
     @Autowired MockMvc mvc;
     @MockBean JdbcTemplate jdbc;
+    @MockBean JwtDecoder jwtDecoder;
 
     @Test
     void healthIsPublicAndReportsDatabaseUp() throws Exception {
