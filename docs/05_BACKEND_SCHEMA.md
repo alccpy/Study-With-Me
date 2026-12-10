@@ -44,8 +44,9 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | tasks | id UUID PK; user_id UUID FK; room_id UUID nullable FK; title; description; priority; status; scope; due_at; assigned_to nullable; completed_at; timestamps. | Personal or shared tasks. |
 | study_sessions | id UUID PK; user_id UUID FK; room_id nullable FK; session_type; started_at; ended_at; duration_seconds; completed BOOLEAN; created_at. | Study history. |
 | shared_timer_sessions | id UUID PK; room_id UUID FK; host_id UUID FK; session_type; status; duration_seconds; started_at; paused_at; ends_at; created_at. | Authoritative shared timer state. |
-| cats | id UUID PK; owner_id UUID FK; room_id UUID FK; cat_name; breed; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
+| cats | id UUID PK; owner_id UUID FK users, UNIQUE (one cat per user); variant_id SMALLINT FK cat_variants; cat_name; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
 | cat_interactions | id UUID PK; cat_id UUID FK; user_id UUID FK; interaction_type; started_at; ended_at; interaction_data JSONB. | Cat interaction history. |
+| cat_variants | id SMALLINT PK; code VARCHAR UNIQUE; breed; color; display_name; asset_path nullable; available BOOLEAN; UNIQUE (breed, color). | Catalogue of 90 selectable cat breed/colour variants. |
 | cat_items | id UUID PK; cat_id UUID FK; item_type; quantity; updated_at. | Food, water and toy resources. |
 | typing_passages | id UUID PK; title; content TEXT; category; difficulty; language; active BOOLEAN; created_at. | Practice passage catalogue. |
 | typing_attempts | id UUID PK; user_id UUID FK; passage_id nullable FK; mode; difficulty; duration_seconds; raw_wpm NUMERIC(7,2); net_wpm NUMERIC(7,2); accuracy NUMERIC(5,2); cpm NUMERIC(10,2); correct_characters; incorrect_characters; consistency nullable; completed_at. | Typing results and history. |
@@ -66,7 +67,9 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 
 - users 1:1 user_profiles and user_settings.
 
-- users 1:N tasks, study_sessions, typing_attempts and owned cats.
+- users 1:N tasks, study_sessions and typing_attempts; users 1:1 cats.
+
+- cat_variants 1:N cats.
 
 - users N:M study_rooms through room_members.
 
@@ -82,7 +85,7 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 
 - users N:M daily_quests through user_daily_quests.
 
-| **Schema decision to confirm  **The first schema is a logical baseline, not a final migration. Confirm whether each user has one cat or multiple cats, whether cats are room-owned or user-owned, and whether a cat can move between rooms before finalizing constraints. |
+| **Schema decisions (confirmed)  **Each user has exactly one cat, owned by the user and not attached to a room. There is no adoption flow: the user chooses one of 90 preset breed/colour variants (cat_variants) and may change it later. The cat has no stored room; it follows its owner into whichever room the owner enters. The schema remains a logical baseline until the final migrations are reviewed. |
 | --- |
 
 ## 5. API Structure
