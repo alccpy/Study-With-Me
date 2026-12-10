@@ -40,7 +40,7 @@ export function StudyRoom() {
 export { default as Productivity } from '../features/productivity/Productivity';
 export { default as TypingArena } from '../features/typing/TypingArena';
 export { default as SoundStudio } from '../features/audio/SoundStudio';
-export const Friends = () => <Planned title="Friends" phase="Phase 9" />;
+export { default as Friends } from '../features/social/Friends';
 export const Rewards = () => <Planned title="Rewards" phase="Phase 10" />;
 export const Customization = () => <Planned title="Customization" phase="Phase 10" />;
 

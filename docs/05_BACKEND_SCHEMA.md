@@ -36,7 +36,7 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | users | id UUID PK; email VARCHAR(255) UNIQUE NOT NULL; password_hash VARCHAR(255) NOT NULL; account_status VARCHAR(30); email_verified BOOLEAN; created_at; updated_at. | Authentication account. |
 | user_profiles | user_id UUID PK/FK users; username VARCHAR(40) UNIQUE; display_name VARCHAR(60); avatar_id; level INTEGER; xp BIGINT; coins BIGINT; study_streak INTEGER; total_study_seconds BIGINT; timestamps. | Public profile and progression. |
 | user_settings | user_id UUID PK/FK; theme; master_volume REAL; music_volume REAL; sound_volume REAL; default timer durations; reduced_motion BOOLEAN; timezone VARCHAR(60); updated_at. | User preferences. |
-| friendships | id UUID PK; requester_id and addressee_id UUID FK users; status; created_at; updated_at. | Friend requests and relationship status. |
+| friendships | id UUID PK; requester_id and addressee_id UUID FK users; status (pending or accepted; a declined request is deleted); one row per pair; created_at; updated_at. | Friend requests and relationship status. |
 | study_rooms | id UUID PK; owner_id UUID FK users; room_name; room_type; room_code UNIQUE; maximum_members; room_status; timestamps. | Room metadata. |
 | room_members | id UUID PK; room_id UUID FK; user_id UUID FK; role; joined_at; last_active_at. | Room participation and role. |
 | room_invitations | id UUID PK; room_id; inviter_id; invitee_id; invitation_code; status; expires_at; created_at. | Invitation lifecycle. |
@@ -122,29 +122,35 @@ Base path: /api/v1
 
 - GET /users/{userId}/profile
 
-### Friends
+### Friends (built in Phase 9a)
 
-- GET /friends
+- GET /friends (friends, requests received, requests sent)
 
-- POST /friends/requests
+- POST /friends/requests (by exact username; no user search; if the other person already asked you, you become friends; 20 requests per hour)
 
-- PATCH /friends/requests/{requestId}
+- PATCH /friends/requests/{requestId} (action accept or decline; only the person asked; declining deletes the request)
 
-- DELETE /friends/{friendId}
+- DELETE /friends/{friendId} (friendId is the other user's id; removes a friend, or cancels a request you sent)
 
-### Rooms
+### Rooms (built in Phase 9a)
 
-- POST /rooms
+- POST /rooms (name up to 40, public or private, 2 to 8 people, default 8; the creator is the host)
 
-- GET /rooms
+- GET /rooms (open public rooms plus every open room you are in)
 
-- GET /rooms/{roomId}
+- GET /rooms/{roomId} (members see the room code and member list; a private room you are not in is 404)
 
-- POST /rooms/{roomId}/join
+- POST /rooms/{roomId}/join (public: free; private: needs the room code or an unexpired invitation; full is 409 ROOM_FULL)
 
-- POST /rooms/{roomId}/leave
+- POST /rooms/join-by-code (added, approved: joins with a room code or an invitation code; 10 tries per 10 minutes)
 
-- POST /rooms/{roomId}/invitations
+- POST /rooms/{roomId}/leave (the host leaving passes hosting to the longest-standing member; the last person out closes the room)
+
+- POST /rooms/{roomId}/invitations (any member may invite one of their friends; valid 24 hours)
+
+- GET /invitations and PATCH /invitations/{invitationId} (added, approved: the invitations you received; action accept or decline)
+
+Limits chosen in Phase 9a (not in the original documents): at most 5 open rooms per user, 200 friends, 50 pending requests sent. Live presence, the shared timer, shared tasks, chat and cat synchronisation are Phases 9b to 9d.
 
 ### Tasks and sessions
 
