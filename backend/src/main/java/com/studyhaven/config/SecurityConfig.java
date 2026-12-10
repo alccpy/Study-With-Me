@@ -27,7 +27,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, org.springframework.beans.factory.ObjectProvider<java.time.Clock> clock,
+                                    @Value("${app.rate-limit.user-per-minute:600}") int userPerMinute,
+                                    @Value("${app.rate-limit.address-per-minute:300}") int addressPerMinute) throws Exception {
         return http
             .csrf(AbstractHttpConfigurer::disable)
             .cors(Customizer.withDefaults())
@@ -39,6 +41,7 @@ public class SecurityConfig {
                     "/api/v1/auth/forgot-password", "/api/v1/auth/resend-verification", "/api/v1/auth/reset-password", "/api/v1/auth/verify-email").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+            .addFilterAfter(new com.studyhaven.security.ApiRateLimitFilter(clock.getIfAvailable(java.time.Clock::systemUTC), userPerMinute, addressPerMinute), org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .build();
     }

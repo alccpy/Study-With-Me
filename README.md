@@ -55,3 +55,8 @@ Every member's cat appears in the room with its name. Other members can pet it (
 ## Room tools (Phase 9c)
 
 Inside a shared room there is a shared Pomodoro timer (any member can set it up and control it), shared tasks and a text chat. The shared timer plays the same chime as your personal timer when a phase ends. Room focus time is saved to each member's own study history. The shared timer's phases advance on the server and each member's unsaved study stretch is held in memory, so a server restart can lose the stretch in progress, and (like presence) this needs a single backend instance.
+
+
+## Operations (Phase 11)
+
+First release: desktop browsers only. Backups, restore and the security review are in `docs/07_OPERATIONS.md`; the scripts are `scripts/backup.sh` and `scripts/restore.sh`.

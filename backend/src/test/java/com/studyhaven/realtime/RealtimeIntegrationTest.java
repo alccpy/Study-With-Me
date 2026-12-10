@@ -172,8 +172,14 @@ class RealtimeIntegrationTest {
         Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
         Conn b = as("b"); b.watchRoom(room); b.next(b.mine, "room.state"); a.next(a.topic, "player.entered", ids.get("b"));
         rest(post("/api/v1/rooms/" + room + "/leave"), "b", null);
-        assertEquals(ids.get("b"), a.next(a.topic, "room.member.left").get("senderId"));
-        a.next(a.topic, "player.left", ids.get("b"));
+        // the two announcements can arrive in either order, so collect both rather than waiting for one and dropping the other
+        Set<String> seen = new HashSet<>();
+        long end = System.currentTimeMillis() + 8000;
+        while (seen.size() < 2 && System.currentTimeMillis() < end) {
+            Map<String, Object> m = a.topic.poll(200, TimeUnit.MILLISECONDS);
+            if (m != null && ids.get("b").equals(m.get("senderId")) && ("room.member.left".equals(m.get("type")) || "player.left".equals(m.get("type")))) seen.add((String) m.get("type"));
+        }
+        assertEquals(Set.of("room.member.left", "player.left"), seen);
         b.next(b.mine, "room.removed");
         b.move(room, 1, 1);
         assertTrue(b.closes(), "b can no longer act in the room");

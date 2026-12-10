@@ -31,6 +31,10 @@ app:
   cookie:
     secure: ${COOKIE_SECURE:true}
     same-site: ${COOKIE_SAME_SITE:Lax}
+  max-request-bytes: 65536
+  rate-limit:
+    user-per-minute: ${RATE_LIMIT_USER_PER_MINUTE:600}
+    address-per-minute: ${RATE_LIMIT_ADDRESS_PER_MINUTE:300}
   security:
     bcrypt-strength: 12
   mail:

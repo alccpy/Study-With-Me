@@ -3,6 +3,10 @@ app:
     secret: test-only-secret-test-only-secret-0123456789
   cookie:
     secure: false
+  # the general request limits are far above what the test suite sends from one address
+  rate-limit:
+    address-per-minute: 100000
+    user-per-minute: 100000
   security:
     bcrypt-strength: 4
   base-url: http://localhost:5173
