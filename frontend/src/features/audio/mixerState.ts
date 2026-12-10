@@ -36,6 +36,13 @@ export function defaultMixer(): MixerState {
   return { master: 0.7, musicVolume: 0.6, rainLevel: 0, sources };
 }
 
+/** The mix a new visit starts with: volumes are remembered, but every sound is off, so nothing plays until the user chooses. */
+export function silenced(s: MixerState): MixerState {
+  const sources = {} as MixerState['sources'];
+  for (const id of SOURCE_IDS) sources[id] = { ...s.sources[id], enabled: false };
+  return { ...s, rainLevel: 0, sources };
+}
+
 /** Accepts untrusted/corrupt stored data and always returns a valid state. */
 export function normalizeMixer(raw: unknown): MixerState {
   const d = defaultMixer();

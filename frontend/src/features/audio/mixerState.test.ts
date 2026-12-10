@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addPreset, applyPreset, defaultMixer, deletePreset, isAudible, normalizeMixer, normalizePresets, presetFromMixer, RAIN_LEVELS,
-  setRainLevel, shuffleMix, SOURCE_IDS, validatePresetName, volumeToGain, MAX_PRESETS, type Preset,
+  setRainLevel, shuffleMix, silenced, SOURCE_IDS, validatePresetName, volumeToGain, MAX_PRESETS, type Preset,
 } from './mixerState';
 import { embedSrc, parseEmbed } from './embeds';
 import { barSeconds, scheduleBar, trackSeconds, TRACKS } from './lofi';
@@ -66,6 +66,12 @@ describe('presets', () => {
     expect(validatePresetName('Calm', list)).toBeNull();
     const many = Array.from({ length: MAX_PRESETS }, (_, i) => presetFromMixer('p' + i, mix()));
     expect(validatePresetName('new', many)).toBe('limit');
+  });
+  it('a new visit starts silent but keeps the volumes', () => {
+    let m = setRainLevel(defaultMixer(), 4); m.sources.fireplace = { enabled: true, volume: 0.3 }; m.master = 0.4;
+    const s = silenced(JSON.parse(JSON.stringify(m)));
+    expect(SOURCE_IDS.some((id) => isAudible(s, id))).toBe(false);
+    expect(s.rainLevel).toBe(0); expect(s.master).toBe(0.4); expect(s.sources.fireplace.volume).toBe(0.3);
   });
   it('has no default preset; delete removes', () => {
     const l = addPreset(addPreset([], presetFromMixer('A', mix())), presetFromMixer('B', mix()));

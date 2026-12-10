@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AudioEngine } from './audioEngine';
 import { LofiPlayer } from './lofiPlayer';
 import {
-  addPreset, deletePreset, normalizeMixer, normalizePresets, presetFromMixer, validatePresetName,
+  addPreset, deletePreset, normalizeMixer, normalizePresets, presetFromMixer, silenced, validatePresetName,
   type NameError, type Preset,
 } from './mixerState';
 
@@ -26,7 +26,8 @@ const AudioCtx = createContext<Ctx | null>(null);
 
 export function AudioProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(load);
-  const engine = useMemo(() => new AudioEngine(initial.mixer), [initial]);
+  // every visit starts silent: volumes are remembered, but no sound is switched on
+  const engine = useMemo(() => new AudioEngine(silenced(normalizeMixer(initial.mixer))), [initial]);
   const lofi = useMemo(() => new LofiPlayer(engine), [engine]);
   const [presets, setPresets] = useState<Preset[]>(initial.presets);
   const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
