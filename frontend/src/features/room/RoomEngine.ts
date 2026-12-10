@@ -9,18 +9,24 @@ import { saveCat, type StoredCat } from '../cat/storage';
 import { CAT_START } from './layout';
 import { moveWithCollision, nearestInteractable } from './spatial';
 
-export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number; name: string }
+export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number; name: string; /** name of another person's cat close enough to pet */ nearOther: string | null }
 export interface RoomCallbacks {
   onNearby: (i: RoomInteractable | null) => void;
   onMessage: (m: string) => void;
   onCat: (c: CatInfo) => void;
   /** Called about 8 times a second while you move, and once when you stop. Used to show you to the others in a shared room. */
   onLocalMove?: (x: number, z: number, heading: number, moving: boolean) => void;
+  /** About 5 times a second while your cat changes, and at least once a second: shows your cat to the others. */
+  onLocalCat?: (c: { variantId: number; name: string; x: number; z: number; heading: number; state: string }) => void;
+  /** You petted another person's cat. */
+  onPetOther?: (ownerId: string) => void;
 }
+export interface RemoteCatView { variantId: number; name: string; x: number; z: number; heading: number; state: string }
 
 /** What the engine needs to draw another person in the room. */
-export interface RemotePlayerView { id: string; name: string; x: number; z: number; heading: number; moving: boolean; status: string }
-interface Remote { player: ReturnType<typeof createPlayer>; label: THREE.Sprite; tx: number; tz: number; th: number; moving: boolean; name: string; status: string }
+export interface RemotePlayerView { id: string; name: string; x: number; z: number; heading: number; moving: boolean; status: string; cat: RemoteCatView | null }
+interface RemoteCat { model: ReturnType<typeof createCatModel>; fake: CatSim; label: THREE.Sprite; name: string; variantId: number; tx: number; tz: number; th: number }
+interface Remote { player: ReturnType<typeof createPlayer>; label: THREE.Sprite; tx: number; tz: number; th: number; moving: boolean; name: string; status: string; cat: RemoteCat | null }
 const SHIRTS = [0x4f7ea8, 0xa85f6f, 0x6f9a62, 0x9a7ab8, 0xc4953f, 0x4f9a98, 0xb86e3c, 0x7d7f8e];
 const shirtFor = (id: string) => SHIRTS[[...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % SHIRTS.length];
 const STATUS_TEXT: Record<string, string> = { focus: ' · focusing', break: ' · on a break' };
@@ -35,6 +41,7 @@ export class RoomEngine {
   private keys = new Set<string>();
   private player = createPlayer();
   private remotes = new Map<string, Remote>();
+  private lastCatSent = { x: NaN, z: NaN, h: NaN, state: '', at: -99, key: '' };
   private lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 };
   private pos = { ...PLAYER_START };
   private facing = Math.PI;
@@ -114,7 +121,22 @@ export class RoomEngine {
     this.applyLamp();
   }
   setCameraMode(m: CameraMode) { this.mode = m; }
-  petCat() { if (this.catNear()) { this.sim.pet(); this.cb.onMessage('You pet the cat'); this.emitCat(true); } }
+  petCat() {
+    if (this.catNear()) { this.sim.pet(); this.cb.onMessage('You pet the cat'); this.emitCat(true); return; }
+    const o = this.nearestOtherCat();
+    if (o) { this.cb.onPetOther?.(o.id); this.cb.onMessage(`You pet ${o.cat.name}`); }
+  }
+  /** Another person pets your cat (the server only passes this on when they are really beside it). */
+  petByOther(who: string) { this.sim.pet(); this.cb.onMessage(`${who} pets your cat`); this.emitCat(true); }
+  private nearestOtherCat(): { id: string; cat: RemoteCat } | null {
+    let best: { id: string; cat: RemoteCat } | null = null, bd = 2.6;
+    for (const [id, r] of this.remotes) {
+      if (!r.cat) continue;
+      const d = Math.hypot(this.pos.x - r.cat.fake.pos.x, this.pos.z - r.cat.fake.pos.z);
+      if (d < bd) { bd = d; best = { id, cat: r.cat }; }
+    }
+    return best;
+  }
   feedCat() { if (this.catNear()) { this.sim.feed(); this.cb.onMessage('Food bowl filled'); this.emitCat(true); } }
   waterCat() { if (this.catNear()) { this.sim.water(); this.cb.onMessage('Water bowl filled'); this.emitCat(true); } }
   toggleWand() { this.wandOn = !this.wandOn; this.wandBall.visible = this.wandLine.visible = this.wandOn; this.cb.onMessage(this.wandOn ? 'Wand ready: move the pointer over the room' : 'Wand put away'); this.emitCat(true); }
@@ -142,7 +164,7 @@ export class RoomEngine {
     if (!force && t < this.nextCatInfo) return;
     this.nextCatInfo = t + 0.25;
     const w = this.sim.world;
-    this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId, name: this.catName });
+    this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId, name: this.catName, nearOther: this.nearestOtherCat()?.cat.name ?? null });
   }
   setReducedMotion(v: boolean) { this.reduced = v; }
 
@@ -171,15 +193,33 @@ export class RoomEngine {
         const player = createPlayer(shirtFor(p.id)); const label = this.makeLabel(text);
         player.group.add(label); player.group.position.set(p.x, 0, p.z); player.group.rotation.y = p.heading;
         this.scene.add(player.group);
-        r = { player, label, tx: p.x, tz: p.z, th: p.heading, moving: p.moving, name: p.name, status: p.status };
+        r = { player, label, tx: p.x, tz: p.z, th: p.heading, moving: p.moving, name: p.name, status: p.status, cat: null };
         this.remotes.set(p.id, r);
       }
       r.tx = p.x; r.tz = p.z; r.th = p.heading; r.moving = p.moving;
+      this.syncRemoteCat(r, p.cat);
     }
   }
+  /** Draws, moves or removes another person's cat to match what they told the room. */
+  private syncRemoteCat(r: Remote, c: RemoteCatView | null) {
+    if (!c) { if (r.cat) this.dropCat(r.cat); r.cat = null; return; }
+    if (r.cat && r.cat.variantId !== c.variantId) { this.dropCat(r.cat); r.cat = null; }
+    if (!r.cat) {
+      const fake = { pos: { x: c.x, y: 0, z: c.z }, heading: c.heading, state: c.state, speed: 0, pounce: 0, hopping: false, perchId: null } as unknown as CatSim;
+      const model = createCatModel(c.variantId); this.scene.add(model.group);
+      const label = this.makeLabel(c.name); label.scale.set(1.2, 0.22, 1); this.scene.add(label);
+      r.cat = { model, fake, label, name: c.name, variantId: c.variantId, tx: c.x, tz: c.z, th: c.heading };
+    } else if (r.cat.name !== c.name) {
+      this.scene.remove(r.cat.label); this.disposeLabel(r.cat.label);
+      r.cat.label = this.makeLabel(c.name); r.cat.label.scale.set(1.2, 0.22, 1); this.scene.add(r.cat.label); r.cat.name = c.name;
+    }
+    r.cat.tx = c.x; r.cat.tz = c.z; r.cat.th = c.heading; r.cat.fake.state = c.state as CatState;
+  }
+  private dropCat(c: RemoteCat) { this.scene.remove(c.model.group, c.label); c.model.dispose(); this.disposeLabel(c.label); }
   private disposeLabel(l: THREE.Sprite) { (l.material as THREE.SpriteMaterial).map?.dispose(); l.material.dispose(); }
   private dropRemote(id: string, r: Remote) {
     this.scene.remove(r.player.group); this.remotes.delete(id); this.disposeLabel(r.label);
+    if (r.cat) this.dropCat(r.cat);
     r.player.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
   }
   private updateRemotes(dt: number, t: number) {
@@ -189,16 +229,36 @@ export class RoomEngine {
       g.position.x += (r.tx - g.position.x) * k; g.position.z += (r.tz - g.position.z) * k;
       let d = r.th - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * 12);
       r.player.setPose(r.moving ? 'walking' : 'idle', this.reduced ? 0 : t, dt);
+      const c = r.cat;
+      if (c) {
+        const f = c.fake, px = f.pos.x, pz = f.pos.z;
+        f.pos.x += (c.tx - px) * k; f.pos.z += (c.tz - pz) * k;
+        let h = c.th - f.heading; h = Math.atan2(Math.sin(h), Math.cos(h)); f.heading += h * Math.min(1, dt * 12);
+        f.speed = dt > 0 ? Math.min(3, Math.hypot(f.pos.x - px, f.pos.z - pz) / dt) : 0;
+        c.model.update(f, t, dt, this.reduced);
+        c.label.position.set(f.pos.x, 1.0, f.pos.z);
+      }
+    }
+  }
+  /** Tells the room about your cat: when it changes, and every second so a newcomer always learns about it. */
+  private sendLocalCat(now: number) {
+    if (!this.cb.onLocalCat) return;
+    const l = this.lastCatSent, s = this.sim, key = `${this.variantId}|${this.catName}|${s.state}`;
+    const changed = key !== l.key || Math.abs(s.pos.x - l.x) > 0.03 || Math.abs(s.pos.z - l.z) > 0.03 || Math.abs(s.heading - l.h) > 0.1;
+    if ((changed && now - l.at >= 200) || now - l.at >= 1000) {
+      this.lastCatSent = { x: s.pos.x, z: s.pos.z, h: s.heading, state: s.state, at: now, key };
+      this.cb.onLocalCat({ variantId: this.variantId, name: this.catName, x: s.pos.x, z: s.pos.z, heading: s.heading, state: s.state });
     }
   }
   private sendLocalMove(now: number) {
     if (!this.cb.onLocalMove) return;
     const l = this.lastSent, moving = this.state === 'walking';
-    const changed = Math.abs(this.pos.x - l.x) > 0.01 || Math.abs(this.pos.z - l.z) > 0.01 || Math.abs(this.facing - l.h) > 0.05 || moving !== l.moving;
+    // written so that the NaN left by announcePosition() counts as changed
+    const changed = !(Math.abs(this.pos.x - l.x) <= 0.01) || !(Math.abs(this.pos.z - l.z) <= 0.01) || !(Math.abs(this.facing - l.h) <= 0.05) || moving !== l.moving;
     if (changed && now - l.at >= 120) { this.lastSent = { x: this.pos.x, z: this.pos.z, h: this.facing, moving, at: now }; this.cb.onLocalMove(this.pos.x, this.pos.z, this.facing, moving); }
   }
   /** Sends your position now (used when you enter a shared room). */
-  announcePosition() { this.lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 }; this.sendLocalMove(performance.now()); }
+  announcePosition() { this.lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 }; this.sendLocalMove(performance.now()); this.lastCatSent.at = -99; this.sendLocalCat(performance.now()); }
   interact() { if (this.nearby) this.perform(this.nearby.id); }
   resize() {
     const p = this.canvas.parentElement;
@@ -369,6 +429,7 @@ export class RoomEngine {
     const wand = { active: this.wandOn, x: useP ? this.wandPointer.x : ahead.x, z: useP ? this.wandPointer.z : ahead.z };
     this.sim.update(dt, { player: { x: this.pos.x, z: this.pos.z }, wand });
     this.catModel.update(this.sim, t, dt, this.reduced);
+    this.sendLocalCat(performance.now());
     if (this.wandOn) {
       const bob = this.reduced ? 0 : Math.sin(t * 6) * 0.04;
       this.wandBall.position.set(wand.x, 0.15 + bob, wand.z);

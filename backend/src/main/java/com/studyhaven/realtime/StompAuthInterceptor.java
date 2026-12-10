@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class StompAuthInterceptor implements ChannelInterceptor {
     static final Pattern ROOM_TOPIC = Pattern.compile("^/topic/rooms/([0-9a-fA-F-]{36})$");
-    static final Pattern ROOM_SEND = Pattern.compile("^/app/rooms/([0-9a-fA-F-]{36})/(move|status)$");
+    static final Pattern ROOM_SEND = Pattern.compile("^/app/rooms/([0-9a-fA-F-]{36})/(move|status|cat|cat/pet)$");
     private static final String EXPIRES = "tokenExpiresAt";
     private final JwtDecoder decoder;
     private final JdbcTemplate jdbc;

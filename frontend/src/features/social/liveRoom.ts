@@ -4,7 +4,9 @@ import type { TimerState } from '../productivity/timerState';
 
 export type ActivityStatus = 'idle' | 'focus' | 'break';
 export type ConnState = 'connecting' | 'live' | 'reconnecting' | 'closed';
-export interface LivePlayer { id: string; username: string; displayName: string; x: number; z: number; heading: number; moving: boolean; status: ActivityStatus }
+/** What you may see of someone else's cat: how it looks, its name, where it is and what it is doing. Never its needs. */
+export interface LiveCat { variantId: number; name: string; x: number; z: number; heading: number; state: string }
+export interface LivePlayer { id: string; username: string; displayName: string; x: number; z: number; heading: number; moving: boolean; status: ActivityStatus; cat: LiveCat | null }
 
 export interface RoomEvent { id: string; type: string; roomId: string; senderId: string; timestamp: string; payload: Record<string, unknown> }
 
@@ -17,9 +19,16 @@ export function activityStatus(t: Pick<TimerState, 'mode' | 'status' | 'phase'>)
 
 const isStatus = (s: unknown): s is ActivityStatus => s === 'idle' || s === 'focus' || s === 'break';
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-interface WirePlayer { person?: { id?: string; username?: string; displayName?: string }; x?: unknown; z?: unknown; heading?: unknown; moving?: unknown; status?: unknown }
+const CAT_STATES = new Set(['IDLE', 'WALKING', 'SITTING', 'SLEEPING', 'EATING', 'DRINKING', 'GROOMING', 'STRETCHING', 'SCRATCHING', 'PLAYING', 'SEEKING_ATTENTION', 'BEING_PETTED']);
+export function toCat(w: unknown): LiveCat | null {
+  const c = (w ?? {}) as Record<string, unknown>;
+  if (typeof c.variantId !== 'number' || !Number.isInteger(c.variantId) || c.variantId < 1 || c.variantId > 90) return null;
+  if (typeof c.name !== 'string' || !c.name.trim() || typeof c.state !== 'string' || !CAT_STATES.has(c.state)) return null;
+  return { variantId: c.variantId, name: c.name.slice(0, 40), x: num(c.x), z: num(c.z, 1.5), heading: num(c.heading), state: c.state };
+}
+interface WirePlayer { person?: { id?: string; username?: string; displayName?: string }; x?: unknown; z?: unknown; heading?: unknown; moving?: unknown; status?: unknown; cat?: unknown }
 const toPlayer = (w: WirePlayer): LivePlayer | null => (w.person?.id && w.person.username
-  ? { id: w.person.id, username: w.person.username, displayName: w.person.displayName ?? w.person.username, x: num(w.x), z: num(w.z, 1.5), heading: num(w.heading), moving: w.moving === true, status: isStatus(w.status) ? w.status : 'idle' }
+  ? { id: w.person.id, username: w.person.username, displayName: w.person.displayName ?? w.person.username, x: num(w.x), z: num(w.z, 1.5), heading: num(w.heading), moving: w.moving === true, status: isStatus(w.status) ? w.status : 'idle', cat: toCat(w.cat) }
   : null);
 
 /** Applies one server event to the set of people in the room (you are not in it: you are drawn locally). Pure, so it is easy to test. */
@@ -38,6 +47,11 @@ export function applyEvent(players: ReadonlyMap<string, LivePlayer>, e: RoomEven
     case 'player.position.updated': {
       const q = next.get(e.senderId);
       if (q) next.set(q.id, { ...q, x: num(p.x, q.x), z: num(p.z, q.z), heading: num(p.heading, q.heading), moving: p.moving === true });
+      break;
+    }
+    case 'cat.state.updated': {
+      const q = next.get(e.senderId), c = toCat(p);
+      if (q && c) next.set(q.id, { ...q, cat: c });
       break;
     }
     case 'player.status.updated': {
@@ -93,5 +107,7 @@ export class LiveRoom {
   close() { if (this.closed) return; this.closed = true; this.h.onConn('closed'); void this.client.deactivate(); }
   private send(dest: string, body: unknown) { if (this.client.connected) this.client.publish({ destination: `/app/rooms/${this.roomId}/${dest}`, body: JSON.stringify(body) }); }
   sendMove(x: number, z: number, heading: number, moving: boolean) { this.send('move', { x, z, heading, moving }); }
+  sendCat(c: LiveCat) { this.send('cat', c); }
+  sendPet(ownerId: string) { this.send('cat/pet', { ownerId }); }
   sendStatus(s: ActivityStatus) { this.status = s; this.send('status', { status: s }); }
 }

@@ -53,6 +53,8 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   const [engineUp, setEngineUp] = useState(false);
   const [players, setPlayers] = useState<ReadonlyMap<string, LivePlayer>>(new Map());
   const [conn, setConn] = useState<ConnState>('closed');
+  const playersRef = useRef<ReadonlyMap<string, LivePlayer>>(players);
+  playersRef.current = players;
   const { timer } = useProductivity();
   const myStatus = activityStatus(timer);
 
@@ -67,6 +69,8 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
         onMessage: (m) => { setMsg(m); window.clearTimeout(timer); timer = window.setTimeout(() => setMsg(''), 2500); },
         onCat: setCat,
         onLocalMove: (x, z, h, m) => live.current?.sendMove(x, z, h, m),
+        onLocalCat: (c) => live.current?.sendCat(c),
+        onPetOther: (id) => live.current?.sendPet(id),
       }, stored, uid);
       engine.current = e;
       if (import.meta.env.DEV) (window as unknown as { __room?: RoomEngine }).__room = e;
@@ -83,7 +87,13 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   // Join the shared room's live channel; leave it when the room changes or this page closes.
   useEffect(() => {
     if (!roomId || !ok || !uid) return;
-    const l = new LiveRoom(roomId, { onEvent: (e) => { setPlayers((p) => applyEvent(p, e, uid)); bus.current.forEach((f) => f(e)); }, onConn: setConn, onRemoved: () => onRemoved?.() });
+    const l = new LiveRoom(roomId, { onEvent: (e) => {
+        setPlayers((p) => applyEvent(p, e, uid)); bus.current.forEach((f) => f(e));
+        if (e.type === 'cat.interaction.started' && e.payload.ownerId === uid && e.payload.kind === 'pet') {
+          const who = playersRef.current.get(e.senderId)?.displayName ?? 'Someone';
+          engine.current?.petByOther(who);
+        }
+      }, onConn: setConn, onRemoved: () => onRemoved?.() });
     live.current = l; l.connect();
     return () => { l.close(); live.current = null; setPlayers(new Map()); };
     // onRemoved is read when it fires; a new function each render must not reconnect
@@ -91,7 +101,7 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   }, [roomId, ok, uid]);
   useEffect(() => { if (conn === 'live') { live.current?.sendStatus(myStatus); engine.current?.announcePosition(); } }, [conn, myStatus, engineUp]);
   useEffect(() => {
-    engine.current?.setRemotePlayers([...players.values()].map((p) => ({ id: p.id, name: p.displayName, x: p.x, z: p.z, heading: p.heading, moving: p.moving, status: p.status })));
+    engine.current?.setRemotePlayers([...players.values()].map((p) => ({ id: p.id, name: p.displayName, x: p.x, z: p.z, heading: p.heading, moving: p.moving, status: p.status, cat: p.cat })));
   }, [players, engineUp]);
 
   useEffect(() => { engine.current?.setReducedMotion(reducedMotion); }, [reducedMotion, ok]);
@@ -163,11 +173,11 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
       {roomId && <RoomTools roomId={roomId} me={uid} conn={conn} bus={bus} />}
       <div className="cat-bar" role="group" aria-label="Cat actions">
         <span className="cat-state">{cat ? `${cat.name}: ${STATE_LABEL[cat.state]}` : 'Cat'}</span>
-        <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.petCat()}>Pet (1)</button>
+        <button className="btn btn-secondary" disabled={!near && !cat?.nearOther} onClick={() => engine.current?.petCat()}>{!near && cat?.nearOther ? `Pet ${cat.nearOther} (1)` : 'Pet (1)'}</button>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.feedCat()}>Feed (2)</button>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.waterCat()}>Water (3)</button>
         <button className="btn btn-secondary" aria-pressed={!!cat?.wandOn} onClick={() => engine.current?.toggleWand()}>{cat?.wandOn ? 'Put wand away (4)' : 'Cat wand (4)'}</button>
-        {!near && <span className="muted small">Walk close to the cat to pet, feed or water it</span>}
+        {!near && !cat?.nearOther && <span className="muted small">Walk close to the cat to pet, feed or water it</span>}
       </div>
       <p className="room-help">Move: W A S D or arrows · Interact: E</p>
       <div className="media-bar" role="group" aria-label="Music services">

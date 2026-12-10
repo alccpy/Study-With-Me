@@ -20,7 +20,11 @@ public class PresenceService {
     public static final double MAX_X = 5.0, MAX_Z = 4.0;
     public static final Set<String> STATUSES = Set.of("idle", "focus", "break");
 
-    public record Player(SocialDtos.Person person, double x, double z, double heading, boolean moving, String status) {}
+    public static final Set<String> CAT_STATES = Set.of("IDLE", "WALKING", "SITTING", "SLEEPING", "EATING", "DRINKING", "GROOMING", "STRETCHING", "SCRATCHING", "PLAYING", "SEEKING_ATTENTION", "BEING_PETTED");
+    public static final int CAT_VARIANTS = 90, MAX_CAT_NAME = 40;
+    /** What other people may see of a cat: how it looks, its name and where it is and what it is doing. Never its needs. */
+    public record Cat(int variantId, String name, double x, double z, double heading, String state) {}
+    public record Player(SocialDtos.Person person, double x, double z, double heading, boolean moving, String status, Cat cat) {}
     private static final class Entry { volatile Player player; final Set<String> subscriptions = ConcurrentHashMap.newKeySet(); Entry(Player p) { player = p; } }
 
     private final Map<UUID, Map<UUID, Entry>> rooms = new ConcurrentHashMap<>();
@@ -32,7 +36,7 @@ public class PresenceService {
         Map<UUID, Entry> room = rooms.computeIfAbsent(roomId, k -> new ConcurrentHashMap<>());
         boolean[] first = {false};
         room.compute(userId, (k, e) -> {
-            if (e == null) { first[0] = true; e = new Entry(new Player(people.byId(userId), 0, 1.5, 0, false, "idle")); }
+            if (e == null) { first[0] = true; e = new Entry(new Player(people.byId(userId), 0, 1.5, 0, false, "idle", null)); }
             e.subscriptions.add(subscriptionKey);
             return e;
         });
@@ -64,14 +68,23 @@ public class PresenceService {
     public boolean move(UUID roomId, UUID userId, double x, double z, double heading, boolean moving) {
         Player p = get(roomId, userId);
         if (p == null || !validPosition(x, z, heading)) return false;
-        update(roomId, userId, new Player(p.person(), x, z, heading, moving, p.status()));
+        update(roomId, userId, new Player(p.person(), x, z, heading, moving, p.status(), p.cat()));
         return true;
     }
     public boolean status(UUID roomId, UUID userId, String status) {
         Player p = get(roomId, userId);
         if (p == null || !STATUSES.contains(status)) return false;
-        update(roomId, userId, new Player(p.person(), p.x(), p.z(), p.heading(), p.moving(), status));
+        update(roomId, userId, new Player(p.person(), p.x(), p.z(), p.heading(), p.moving(), status, p.cat()));
         return true;
+    }
+    /** Stores the owner's cat as shown to the room. Returns the cleaned cat, or null when it is invalid or the user is not present. */
+    public Cat cat(UUID roomId, UUID userId, int variantId, String name, double x, double z, double heading, String state) {
+        Player p = get(roomId, userId);
+        String n = name == null ? "" : name.strip();
+        if (p == null || variantId < 1 || variantId > CAT_VARIANTS || n.isEmpty() || n.length() > MAX_CAT_NAME || state == null || !CAT_STATES.contains(state) || !validPosition(x, z, heading)) return null;
+        Cat c = new Cat(variantId, n, x, z, heading, state);
+        update(roomId, userId, new Player(p.person(), p.x(), p.z(), p.heading(), p.moving(), p.status(), c));
+        return c;
     }
     private void update(UUID roomId, UUID userId, Player np) { Map<UUID, Entry> r = rooms.get(roomId); Entry e = r == null ? null : r.get(userId); if (e != null) e.player = np; }
 
@@ -86,7 +99,9 @@ public class PresenceService {
         return out;
     }
     public static Map<String, Object> describe(Player p) {
-        return Map.of("person", p.person(), "x", p.x(), "z", p.z(), "heading", p.heading(), "moving", p.moving(), "status", p.status());
+        Map<String, Object> m = new java.util.HashMap<>(Map.of("person", p.person(), "x", p.x(), "z", p.z(), "heading", p.heading(), "moving", p.moving(), "status", p.status()));
+        if (p.cat() != null) m.put("cat", p.cat());
+        return m;
     }
     Set<UUID> rooms() { return new HashSet<>(rooms.keySet()); }
 }

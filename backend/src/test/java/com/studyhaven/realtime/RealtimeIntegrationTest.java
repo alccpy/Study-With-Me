@@ -211,4 +211,71 @@ class RealtimeIntegrationTest {
         b2.session.disconnect();
         a.next(a.topic, "player.left", ids.get("b"));
     }
+
+    // ---- Phase 9d: cats ----
+    void cat(Conn c, int variant, String name, double x, double z, String state) {
+        c.session.send("/app/rooms/" + room + "/cat", Map.of("variantId", variant, "name", name, "x", x, "z", z, "heading", 0.3, "state", state));
+    }
+    void pet(Conn c, String ownerId) { c.session.send("/app/rooms/" + room + "/cat/pet", Map.of("ownerId", ownerId)); }
+
+    @Test void everyoneSeesEveryMembersCatButNeverItsNeeds() throws Exception {
+        Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
+        cat(a, 7, "  Mochi ", 1.5, 1.0, "SLEEPING");
+        Map<?, ?> p = (Map<?, ?>) a.next(a.topic, "cat.state.updated", ids.get("a")).get("payload");
+        assertEquals(7, ((Number) p.get("variantId")).intValue()); assertEquals("Mochi", p.get("name")); assertEquals("SLEEPING", p.get("state"));
+        assertFalse(p.containsKey("needs") || p.containsKey("hunger"));
+        // someone arriving later is told about the cat in the room snapshot
+        Conn b = as("b"); b.watchRoom(room);
+        List<?> players = (List<?>) ((Map<?, ?>) b.next(b.mine, "room.state").get("payload")).get("players");
+        Map<?, ?> ann = players.stream().map(o -> (Map<?, ?>) o).filter(m -> ids.get("a").equals(((Map<?, ?>) m.get("person")).get("id"))).findFirst().orElseThrow();
+        assertEquals("Mochi", ((Map<?, ?>) ann.get("cat")).get("name"));
+        // and the cat reaches a person already in the room when the owner enters afterwards
+        Conn b2 = as("b"); cat(b, 12, "Pip", -2.0, 0.5, "IDLE");
+        assertEquals("Pip", ((Map<?, ?>) a.next(a.topic, "cat.state.updated", ids.get("b")).get("payload")).get("name"));
+    }
+
+    @Test void badCatMessagesAreDropped() throws Exception {
+        Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
+        cat(a, 0, "x", 1, 1, "IDLE"); cat(a, 91, "x", 1, 1, "IDLE"); cat(a, 3, "   ", 1, 1, "IDLE");
+        cat(a, 3, "x".repeat(41), 1, 1, "IDLE"); cat(a, 3, "ok", 1, 1, "FLYING"); cat(a, 3, "ok", 50, 1, "IDLE");
+        assertTrue(a.quiet(a.topic, "cat.state.updated", 700, ids.get("a")));
+        Conn outsider = as("c");      // not a member, so never present
+        outsider.session.send("/app/rooms/" + room + "/cat", Map.of("variantId", 3, "name", "ok", "x", 1.0, "z", 1.0, "heading", 0.0, "state", "IDLE"));
+        assertTrue(a.quiet(a.topic, "cat.state.updated", 500));
+    }
+
+    @Test void membersCanPetACatThatIsNearThem() throws Exception {
+        Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
+        Conn b = as("b"); b.watchRoom(room); b.next(b.mine, "room.state");
+        cat(a, 5, "Mochi", 4.5, -3.5, "IDLE"); a.next(a.topic, "cat.state.updated", ids.get("a"));
+        pet(b, ids.get("a"));                                 // b is at the start spot (0, 1.5): too far
+        assertTrue(a.quiet(a.topic, "cat.interaction.started", 600));
+        b.move(room, 4.0, -3.0); b.next(b.topic, "player.position.updated", ids.get("b"));
+        pet(b, ids.get("a"));
+        Map<String, Object> ev = a.next(a.topic, "cat.interaction.started");
+        Map<?, ?> pl = (Map<?, ?>) ev.get("payload");
+        assertEquals("pet", pl.get("kind")); assertEquals(ids.get("a"), pl.get("ownerId")); assertEquals(ids.get("b"), pl.get("byId")); assertEquals(ids.get("b"), ev.get("senderId"));
+        pet(a, ids.get("a"));                                 // petting your own cat goes through the normal way, not the room
+        assertTrue(a.quiet(a.topic, "cat.interaction.started", 500, ids.get("a")));
+    }
+
+    @Test void petsAreLimitedAndNeedACatInTheRoom() throws Exception {
+        Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
+        Conn b = as("b"); b.watchRoom(room); b.next(b.mine, "room.state");
+        pet(b, ids.get("a"));                                 // a has not sent a cat yet
+        assertTrue(a.quiet(a.topic, "cat.interaction.started", 500));
+        cat(a, 5, "Mochi", 0.5, 1.5, "IDLE"); a.next(a.topic, "cat.state.updated", ids.get("a"));
+        for (int i = 0; i < 10; i++) pet(b, ids.get("a"));
+        int seen = 0; while (!a.quiet(a.topic, "cat.interaction.started", 600)) seen++;
+        assertEquals(3, seen);
+    }
+
+    @Test void aCatLeavesWithItsOwner() throws Exception {
+        Conn a = as("a"); a.watchRoom(room); a.next(a.mine, "room.state");
+        cat(a, 5, "Mochi", 0.5, 1.5, "IDLE"); a.next(a.topic, "cat.state.updated", ids.get("a"));
+        a.session.disconnect();
+        Conn b = as("b"); b.watchRoom(room);
+        List<?> players = (List<?>) ((Map<?, ?>) b.next(b.mine, "room.state").get("payload")).get("players");
+        assertEquals(1, players.size());      // only b: a's cat is gone with a
+    }
 }
