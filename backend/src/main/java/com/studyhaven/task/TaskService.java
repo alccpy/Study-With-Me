@@ -1,0 +1,75 @@
+package com.studyhaven.task;
+
+import com.studyhaven.web.ApiException;
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class TaskService {
+    public static final int MAX_TASKS = 500;
+    private final TaskRepository repo;
+    private final Clock clock;
+
+    public TaskService(TaskRepository repo, Clock clock) { this.repo = repo; this.clock = clock; }
+
+    static TaskDtos.TaskView view(Task t) {
+        return new TaskDtos.TaskView(t.getId(), t.getTitle(), t.getDescription(), t.getPriority(), t.getStatus(),
+            t.getDueDate() == null ? null : t.getDueDate().toString(), t.getCreatedAt(), t.getCompletedAt());
+    }
+
+    static LocalDate parseDate(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            LocalDate d = LocalDate.parse(s);
+            if (d.getYear() < 2000 || d.getYear() > 2100) throw new DateTimeException("range");
+            return d;
+        } catch (DateTimeException e) { throw ApiException.badRequest("dueDate", "Enter a valid date (YYYY-MM-DD)."); }
+    }
+
+    private Task owned(UUID userId, UUID id) { return repo.findByIdAndUserId(id, userId).orElseThrow(() -> ApiException.notFound("Task not found.")); }
+
+    @Transactional(readOnly = true)
+    public List<TaskDtos.TaskView> list(UUID userId) { return repo.findByUserIdOrderByCreatedAtDesc(userId).stream().map(TaskService::view).toList(); }
+
+    @Transactional
+    public TaskDtos.TaskView create(UUID userId, TaskDtos.CreateTask r) {
+        String title = r.title().trim();
+        if (title.isEmpty()) throw ApiException.badRequest("title", "Give the task a title.");
+        if (repo.countByUserId(userId) >= MAX_TASKS) throw ApiException.conflict("TASK_LIMIT", "You have reached the limit of " + MAX_TASKS + " tasks.");
+        Task t = new Task(userId, title);
+        if (r.description() != null) t.setDescription(r.description().trim());
+        if (r.priority() != null) t.setPriority(r.priority());
+        t.setDueDate(parseDate(r.dueDate()));
+        return view(repo.save(t));
+    }
+
+    @Transactional
+    public TaskDtos.TaskView update(UUID userId, UUID id, TaskDtos.UpdateTask r) {
+        Task t = owned(userId, id);
+        if (r.title() != null) {
+            String title = r.title().trim();
+            if (title.isEmpty()) throw ApiException.badRequest("title", "Give the task a title.");
+            t.setTitle(title);
+        }
+        if (r.description() != null) t.setDescription(r.description().trim());
+        if (r.priority() != null) t.setPriority(r.priority());
+        if (r.status() != null) t.setStatus(r.status(), clock.instant());
+        if (r.dueDate() != null) t.setDueDate(parseDate(r.dueDate()));
+        return view(repo.saveAndFlush(t));
+    }
+
+    @Transactional
+    public TaskDtos.TaskView complete(UUID userId, UUID id) {
+        Task t = owned(userId, id);
+        t.setStatus("done", clock.instant());
+        return view(repo.saveAndFlush(t));
+    }
+
+    @Transactional
+    public void delete(UUID userId, UUID id) { repo.delete(owned(userId, id)); }
+}
