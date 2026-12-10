@@ -28,3 +28,8 @@ export const INTERACTABLES: RoomInteractable[] = [
 ];
 
 export const SEAT = { x: -2.5, z: -2.45 };
+
+/* ---------- cat world (Phase 4) ---------- */
+export const FOOD_BOWL = { x: 1.2, z: 3.6, approach: { x: 1.2, z: 3.05 } };
+export const WATER_BOWL = { x: 1.9, z: 3.6, approach: { x: 1.9, z: 3.05 } };
+export const CAT_START = { x: 2.5, z: 1.5 };

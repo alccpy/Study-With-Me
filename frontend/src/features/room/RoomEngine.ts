@@ -2,11 +2,18 @@ import * as THREE from 'three';
 import { BOUNDS, COLLIDERS, INTERACTABLES, PLAYER_RADIUS, PLAYER_START, ROOM, SEAT, type InteractionId, type RoomInteractable } from './layout';
 import { MOODS, type Mood } from './moods';
 import { createPlayer, type PlayerState } from './player';
+import { CatSim, type CatState, type Needs } from '../cat/catSim';
+import { createCatModel } from '../cat/catModel';
+import { createCatWorld } from '../cat/world';
+import { loadCat, saveCat } from '../cat/storage';
+import { CAT_START } from './layout';
 import { moveWithCollision, nearestInteractable } from './spatial';
 
+export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number }
 export interface RoomCallbacks {
   onNearby: (i: RoomInteractable | null) => void;
   onMessage: (m: string) => void;
+  onCat: (c: CatInfo) => void;
 }
 export type CameraMode = 'overview' | 'follow';
 
@@ -36,6 +43,20 @@ export class RoomEngine {
   private reduced = false;
   private camPos = new THREE.Vector3();
   private disposables: { dispose(): void }[] = [];
+  readonly sim: CatSim;
+  private catModel: ReturnType<typeof createCatModel>;
+  private variantId: number;
+  private wandOn = false;
+  private wandPointer = { x: 0, z: 0, at: -99 };
+  private wandBall!: THREE.Mesh;
+  private wandLine!: THREE.Line;
+  private foodFill!: THREE.Mesh;
+  private waterFill!: THREE.Mesh;
+  private ray = new THREE.Raycaster();
+  private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private nextCatInfo = 0;
+  private nextSave = 0;
+  private debugCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private cb: RoomCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -48,6 +69,20 @@ export class RoomEngine {
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
     this.setMood('afternoon');
+    // --- cat ---
+    const stored = loadCat();
+    this.variantId = stored.variantId;
+    this.sim = new CatSim(createCatWorld());
+    this.sim.pos = { x: CAT_START.x, y: 0, z: CAT_START.z };
+    if (stored.snapshot) this.sim.restore(stored.snapshot);
+    this.catModel = createCatModel(this.variantId);
+    this.scene.add(this.catModel.group);
+    this.wandBall = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe9b9a4, emissive: 0xe9b9a4, emissiveIntensity: 0.4 }));
+    this.wandBall.visible = false;
+    this.wandLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x392b25 }));
+    this.wandLine.visible = false; this.wandLine.frustumCulled = false;
+    this.scene.add(this.wandBall, this.wandLine);
+    canvas.addEventListener('pointermove', this.onPointer);
     this.player.group.position.set(this.pos.x, 0, this.pos.z);
     this.camPos.set(0, 9, 9);
     window.addEventListener('keydown', this.onKeyDown);
@@ -67,6 +102,35 @@ export class RoomEngine {
     this.applyLamp();
   }
   setCameraMode(m: CameraMode) { this.mode = m; }
+  petCat() { if (this.catNear()) { this.sim.pet(); this.cb.onMessage('You pet the cat'); this.emitCat(true); } }
+  feedCat() { if (this.catNear()) { this.sim.feed(); this.cb.onMessage('Food bowl filled'); this.emitCat(true); } }
+  waterCat() { if (this.catNear()) { this.sim.water(); this.cb.onMessage('Water bowl filled'); this.emitCat(true); } }
+  toggleWand() { this.wandOn = !this.wandOn; this.wandBall.visible = this.wandLine.visible = this.wandOn; this.cb.onMessage(this.wandOn ? 'Wand ready: move the pointer over the room' : 'Wand put away'); this.emitCat(true); }
+  setCatVariant(id: number) {
+    if (id === this.variantId) return;
+    this.scene.remove(this.catModel.group); this.catModel.dispose();
+    this.variantId = id; this.catModel = createCatModel(id); this.scene.add(this.catModel.group);
+    this.persist(); this.emitCat(true);
+  }
+  /** Dev-only hook used by browser tests. */
+  debugSetCamera(pos: [number, number, number] | null, look?: [number, number, number]) { this.debugCam = pos ? { pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...(look ?? [0, 0.5, 0])) } : null; }
+  private catNear() { return Math.hypot(this.pos.x - this.sim.pos.x, this.pos.z - this.sim.pos.z) < 2.6; }
+  private persist() { saveCat({ variantId: this.variantId, snapshot: this.sim.snapshot() }); }
+  private onPointer = (e: PointerEvent) => {
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = new THREE.Vector3();
+    if (this.ray.ray.intersectPlane(this.floorPlane, hit)) {
+      this.wandPointer = { x: Math.max(-4.4, Math.min(4.4, hit.x)), z: Math.max(-3.4, Math.min(3.6, hit.z)), at: this.clock.elapsedTime };
+    }
+  };
+  private emitCat(force = false) {
+    const t = this.clock.elapsedTime;
+    if (!force && t < this.nextCatInfo) return;
+    this.nextCatInfo = t + 0.25;
+    const w = this.sim.world;
+    this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId });
+  }
   setReducedMotion(v: boolean) { this.reduced = v; }
   interact() { if (this.nearby) this.perform(this.nearby.id); }
   resize() {
@@ -81,6 +145,9 @@ export class RoomEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.canvas.removeEventListener('pointermove', this.onPointer);
+    this.persist();
+    this.catModel.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -96,6 +163,10 @@ export class RoomEngine {
     if ((e.target as HTMLElement)?.matches?.('input,textarea,select')) return;
     const k = e.key.toLowerCase();
     if (k === 'e' && !e.repeat) { this.interact(); return; }
+    if (!e.repeat && k === '1') { this.petCat(); return; }
+    if (!e.repeat && k === '2') { this.feedCat(); return; }
+    if (!e.repeat && k === '3') { this.waterCat(); return; }
+    if (!e.repeat && k === '4') { this.toggleWand(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); e.preventDefault(); }
   };
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
@@ -191,6 +262,8 @@ export class RoomEngine {
     // Food and water bowls
     this.box(0.4, 0.1, 0.4, 0xe9b9a4, 1.2, 0.05, 3.6);
     this.box(0.4, 0.1, 0.4, 0x9eafbe, 1.9, 0.05, 3.6);
+    this.foodFill = this.box(0.3, 0.06, 0.3, 0x8a5a3c, 1.2, 0.12, 3.6, { shadow: false });
+    this.waterFill = this.box(0.3, 0.06, 0.3, 0x5aa0d8, 1.9, 0.12, 3.6, { shadow: false });
     // Rug
     this.box(3, 0.02, 2, 0xa9b9a0, 0, 0.012, 0.5, { shadow: false });
   }
@@ -220,6 +293,24 @@ export class RoomEngine {
     this.player.group.rotation.y += dr * Math.min(1, dt * 12);
     this.player.setPose(this.state, this.reduced ? 0 : t, dt);
 
+    // Cat
+    const t0 = this.clock.elapsedTime;
+    const ahead = { x: this.pos.x + Math.sin(this.facing) * 1.3, z: this.pos.z + Math.cos(this.facing) * 1.3 };
+    const useP = t0 - this.wandPointer.at < 2.5;
+    const wand = { active: this.wandOn, x: useP ? this.wandPointer.x : ahead.x, z: useP ? this.wandPointer.z : ahead.z };
+    this.sim.update(dt, { player: { x: this.pos.x, z: this.pos.z }, wand });
+    this.catModel.update(this.sim, t, dt, this.reduced);
+    if (this.wandOn) {
+      const bob = this.reduced ? 0 : Math.sin(t * 6) * 0.04;
+      this.wandBall.position.set(wand.x, 0.15 + bob, wand.z);
+      const hand = new THREE.Vector3(this.pos.x, 1.1, this.pos.z);
+      this.wandLine.geometry.setFromPoints([hand, this.wandBall.position]);
+    }
+    this.foodFill.scale.y = Math.max(0.001, this.sim.world.food.amount / 100); this.foodFill.visible = this.sim.world.food.amount > 0;
+    this.waterFill.scale.y = Math.max(0.001, this.sim.world.water.amount / 100); this.waterFill.visible = this.sim.world.water.amount > 0;
+    this.emitCat();
+    if (t0 > this.nextSave) { this.nextSave = t0 + 3; this.persist(); }
+
     // Curtains
     const target = this.curtainsOpen ? 1 : 0;
     this.curtainT += (target - this.curtainT) * (this.reduced ? 1 : Math.min(1, dt * 4));
@@ -243,8 +334,8 @@ export class RoomEngine {
       look.set(this.pos.x, 1, this.pos.z);
     }
     this.camPos.lerp(ov, this.reduced ? 1 : Math.min(1, dt * 4));
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(look);
+    this.camera.position.copy(this.debugCam ? this.debugCam.pos : this.camPos);
+    this.camera.lookAt(this.debugCam ? this.debugCam.look : look);
     this.renderer.render(this.scene, this.camera);
   };
 }
