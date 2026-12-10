@@ -40,6 +40,14 @@ const jsonInit = (method: string, body: unknown, extra: Record<string, string> =
   method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extra }, body: body !== undefined ? JSON.stringify(body) : undefined,
 });
 
+/** An access token that is good for at least another 30 seconds, refreshing it first when needed. Null when signed out. */
+export async function freshAccessToken(): Promise<string | null> {
+  const exp = (t: string) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch { return 0; } };
+  if (accessToken && exp(accessToken) - Date.now() > 30_000) return accessToken;
+  const r = await refreshSession();
+  return r ? r.accessToken : null;
+}
+
 /** Swaps the refresh cookie for a new access token. Concurrent callers share one request. Returns null when there is no valid session. */
 export function refreshSession(): Promise<AuthResponse | null> {
   if (!refreshing) {

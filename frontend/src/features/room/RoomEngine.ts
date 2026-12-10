@@ -14,7 +14,16 @@ export interface RoomCallbacks {
   onNearby: (i: RoomInteractable | null) => void;
   onMessage: (m: string) => void;
   onCat: (c: CatInfo) => void;
+  /** Called about 8 times a second while you move, and once when you stop. Used to show you to the others in a shared room. */
+  onLocalMove?: (x: number, z: number, heading: number, moving: boolean) => void;
 }
+
+/** What the engine needs to draw another person in the room. */
+export interface RemotePlayerView { id: string; name: string; x: number; z: number; heading: number; moving: boolean; status: string }
+interface Remote { player: ReturnType<typeof createPlayer>; label: THREE.Sprite; tx: number; tz: number; th: number; moving: boolean; name: string; status: string }
+const SHIRTS = [0x4f7ea8, 0xa85f6f, 0x6f9a62, 0x9a7ab8, 0xc4953f, 0x4f9a98, 0xb86e3c, 0x7d7f8e];
+const shirtFor = (id: string) => SHIRTS[[...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % SHIRTS.length];
+const STATUS_TEXT: Record<string, string> = { focus: ' · focusing', break: ' · on a break' };
 export type CameraMode = 'overview' | 'follow';
 
 export class RoomEngine {
@@ -25,6 +34,8 @@ export class RoomEngine {
   private raf = 0;
   private keys = new Set<string>();
   private player = createPlayer();
+  private remotes = new Map<string, Remote>();
+  private lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 };
   private pos = { ...PLAYER_START };
   private facing = Math.PI;
   private state: PlayerState = 'idle';
@@ -134,6 +145,60 @@ export class RoomEngine {
     this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId, name: this.catName });
   }
   setReducedMotion(v: boolean) { this.reduced = v; }
+
+  /* ---------- other people in a shared room ---------- */
+  private makeLabel(text: string): THREE.Sprite {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const g = c.getContext('2d')!;
+    g.font = '600 40px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = Math.min(500, g.measureText(text).width + 36);
+    g.fillStyle = 'rgba(30,24,20,0.72)'; g.beginPath(); g.roundRect((512 - w) / 2, 14, w, 68, 24); g.fill();
+    g.fillStyle = '#fff'; g.fillText(text, 256, 49, 470);
+    const tex = new THREE.CanvasTexture(c); this.disposables.push(tex);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sp.scale.set(1.6, 0.3, 1); sp.position.y = 2.2; sp.renderOrder = 10;
+    return sp;
+  }
+  /** Makes the avatars match the list: adds new people, moves existing ones, removes people who left. */
+  setRemotePlayers(list: RemotePlayerView[]) {
+    const ids = new Set(list.map((p) => p.id));
+    for (const [id, r] of this.remotes) if (!ids.has(id)) this.dropRemote(id, r);
+    for (const p of list) {
+      let r = this.remotes.get(p.id);
+      const text = p.name + (STATUS_TEXT[p.status] ?? '');
+      if (r && (r.name !== p.name || r.status !== p.status)) { r.player.group.remove(r.label); this.disposeLabel(r.label); r.label = this.makeLabel(text); r.player.group.add(r.label); r.name = p.name; r.status = p.status; }
+      if (!r) {
+        const player = createPlayer(shirtFor(p.id)); const label = this.makeLabel(text);
+        player.group.add(label); player.group.position.set(p.x, 0, p.z); player.group.rotation.y = p.heading;
+        this.scene.add(player.group);
+        r = { player, label, tx: p.x, tz: p.z, th: p.heading, moving: p.moving, name: p.name, status: p.status };
+        this.remotes.set(p.id, r);
+      }
+      r.tx = p.x; r.tz = p.z; r.th = p.heading; r.moving = p.moving;
+    }
+  }
+  private disposeLabel(l: THREE.Sprite) { (l.material as THREE.SpriteMaterial).map?.dispose(); l.material.dispose(); }
+  private dropRemote(id: string, r: Remote) {
+    this.scene.remove(r.player.group); this.remotes.delete(id); this.disposeLabel(r.label);
+    r.player.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+  }
+  private updateRemotes(dt: number, t: number) {
+    const k = Math.min(1, dt * 10);
+    for (const r of this.remotes.values()) {
+      const g = r.player.group;
+      g.position.x += (r.tx - g.position.x) * k; g.position.z += (r.tz - g.position.z) * k;
+      let d = r.th - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * 12);
+      r.player.setPose(r.moving ? 'walking' : 'idle', this.reduced ? 0 : t, dt);
+    }
+  }
+  private sendLocalMove(now: number) {
+    if (!this.cb.onLocalMove) return;
+    const l = this.lastSent, moving = this.state === 'walking';
+    const changed = Math.abs(this.pos.x - l.x) > 0.01 || Math.abs(this.pos.z - l.z) > 0.01 || Math.abs(this.facing - l.h) > 0.05 || moving !== l.moving;
+    if (changed && now - l.at >= 120) { this.lastSent = { x: this.pos.x, z: this.pos.z, h: this.facing, moving, at: now }; this.cb.onLocalMove(this.pos.x, this.pos.z, this.facing, moving); }
+  }
+  /** Sends your position now (used when you enter a shared room). */
+  announcePosition() { this.lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 }; this.sendLocalMove(performance.now()); }
   interact() { if (this.nearby) this.perform(this.nearby.id); }
   resize() {
     const p = this.canvas.parentElement;
@@ -294,6 +359,8 @@ export class RoomEngine {
     dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     this.player.group.rotation.y += dr * Math.min(1, dt * 12);
     this.player.setPose(this.state, this.reduced ? 0 : t, dt);
+    this.updateRemotes(dt, t);
+    this.sendLocalMove(performance.now());
 
     // Cat
     const t0 = this.clock.elapsedTime;

@@ -157,3 +157,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 8px 0; }
 .inline-form label { display: grid; gap: 4px; }
 .inline-form input, .inline-form select { padding: 8px; border-radius: 8px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; }
+.room-picker { display: grid; gap: 4px; max-width: 360px; margin-bottom: 8px; }
+.room-picker select { padding: 8px; border-radius: 8px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; }
+.live-panel { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); }
+.live-panel ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }

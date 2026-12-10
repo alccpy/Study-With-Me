@@ -4,12 +4,12 @@ export type PlayerState = 'idle' | 'walking' | 'sitting' | 'interacting';
 type Pose = { legL: number; legR: number; armL: number; armR: number; y: number };
 
 /** Stylized primitive character with procedural idle, walk, sit and interaction animation. Faces +Z. */
-export function createPlayer() {
+export function createPlayer(shirtColor = 0x72543e) {
   const group = new THREE.Group();
   const rig = new THREE.Group();
   group.add(rig);
   const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
-  const skin = mat(0xe9b9a4), shirt = mat(0x72543e), pants = mat(0x392b25), dark = mat(0x222222);
+  const skin = mat(0xe9b9a4), shirt = mat(shirtColor), pants = mat(0x392b25), dark = mat(0x222222);
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D) => {
     const mesh = new THREE.Mesh(geo, m);
     mesh.position.set(x, y, z);

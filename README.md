@@ -30,3 +30,8 @@ Backend tests need PostgreSQL: export the same `DB_*` variables, then `cd backen
 
 ## Next
 Phase 9: multiplayer (friends, rooms, invitations, shared timer, presence).
+
+
+## Live rooms (Phase 9b)
+
+The browser connects to `/ws` (STOMP over WebSocket). In development Vite proxies `/ws` to the backend. In production the backend host must allow WebSocket upgrades (Render does) and `CORS_ALLOWED_ORIGINS` must list the Netlify site, because the same list is used for the WebSocket origin check. Presence is held in memory: run a single backend instance until a shared broker is added.

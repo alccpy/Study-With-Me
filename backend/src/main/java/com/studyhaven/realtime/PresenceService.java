@@ -1,0 +1,91 @@
+package com.studyhaven.realtime;
+
+import com.studyhaven.social.PersonLookup;
+import com.studyhaven.social.SocialDtos;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Service;
+
+/**
+ * Who is standing in which room right now, and where. Held in memory (one server instance), because it only matters while people are connected.
+ * A user counts as present while at least one of their connections is subscribed to the room.
+ */
+@Service
+public class PresenceService {
+    public static final double MAX_X = 5.0, MAX_Z = 4.0;
+    public static final Set<String> STATUSES = Set.of("idle", "focus", "break");
+
+    public record Player(SocialDtos.Person person, double x, double z, double heading, boolean moving, String status) {}
+    private static final class Entry { volatile Player player; final Set<String> subscriptions = ConcurrentHashMap.newKeySet(); Entry(Player p) { player = p; } }
+
+    private final Map<UUID, Map<UUID, Entry>> rooms = new ConcurrentHashMap<>();
+    private final PersonLookup people;
+    public PresenceService(PersonLookup people) { this.people = people; }
+
+    /** Returns true when this is the user's first connection in the room (so others should be told). */
+    public boolean enter(UUID roomId, UUID userId, String subscriptionKey) {
+        Map<UUID, Entry> room = rooms.computeIfAbsent(roomId, k -> new ConcurrentHashMap<>());
+        boolean[] first = {false};
+        room.compute(userId, (k, e) -> {
+            if (e == null) { first[0] = true; e = new Entry(new Player(people.byId(userId), 0, 1.5, 0, false, "idle")); }
+            e.subscriptions.add(subscriptionKey);
+            return e;
+        });
+        return first[0];
+    }
+
+    /** Returns true when that was the user's last connection in the room. */
+    public boolean leave(UUID roomId, UUID userId, String subscriptionKey) {
+        Map<UUID, Entry> room = rooms.get(roomId);
+        if (room == null) return false;
+        boolean[] gone = {false};
+        room.computeIfPresent(userId, (k, e) -> { e.subscriptions.remove(subscriptionKey); if (e.subscriptions.isEmpty()) { gone[0] = true; return null; } return e; });
+        if (room.isEmpty()) rooms.remove(roomId, room);
+        return gone[0];
+    }
+
+    /** Removes the user from the room whatever their connections are (they left or were removed by the REST API). */
+    public boolean evict(UUID roomId, UUID userId) {
+        Map<UUID, Entry> room = rooms.get(roomId);
+        boolean removed = room != null && room.remove(userId) != null;
+        if (room != null && room.isEmpty()) rooms.remove(roomId, room);
+        return removed;
+    }
+
+    public boolean isPresent(UUID roomId, UUID userId) { Map<UUID, Entry> r = rooms.get(roomId); return r != null && r.containsKey(userId); }
+    public Player get(UUID roomId, UUID userId) { Map<UUID, Entry> r = rooms.get(roomId); Entry e = r == null ? null : r.get(userId); return e == null ? null : e.player; }
+
+    public boolean move(UUID roomId, UUID userId, double x, double z, double heading, boolean moving) {
+        Player p = get(roomId, userId);
+        if (p == null || !validPosition(x, z, heading)) return false;
+        update(roomId, userId, new Player(p.person(), x, z, heading, moving, p.status()));
+        return true;
+    }
+    public boolean status(UUID roomId, UUID userId, String status) {
+        Player p = get(roomId, userId);
+        if (p == null || !STATUSES.contains(status)) return false;
+        update(roomId, userId, new Player(p.person(), p.x(), p.z(), p.heading(), p.moving(), status));
+        return true;
+    }
+    private void update(UUID roomId, UUID userId, Player np) { Map<UUID, Entry> r = rooms.get(roomId); Entry e = r == null ? null : r.get(userId); if (e != null) e.player = np; }
+
+    static boolean validPosition(double x, double z, double heading) {
+        return Double.isFinite(x) && Double.isFinite(z) && Double.isFinite(heading) && Math.abs(x) <= MAX_X && Math.abs(z) <= MAX_Z && Math.abs(heading) <= 10;
+    }
+
+    public List<Map<String, Object>> snapshot(UUID roomId) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<UUID, Entry> r = rooms.get(roomId);
+        if (r != null) for (Entry e : r.values()) out.add(describe(e.player));
+        return out;
+    }
+    public static Map<String, Object> describe(Player p) {
+        return Map.of("person", p.person(), "x", p.x(), "z", p.z(), "heading", p.heading(), "moving", p.moving(), "status", p.status());
+    }
+    Set<UUID> rooms() { return new HashSet<>(rooms.keySet()); }
+}

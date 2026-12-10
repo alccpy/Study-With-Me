@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { getRooms, type Room } from '../features/social/socialApi';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../app/AuthContext';
 import { useSettings, type Theme } from '../app/SettingsContext';
@@ -28,11 +29,25 @@ export function Home() {
   );
 }
 
+/** Your personal room, or one of the rooms you are in. Choosing a shared room connects you live to the other people in it. */
 export function StudyRoom() {
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomId, setRoomId] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => { getRooms().then((r) => setRooms(r.filter((x) => x.member))).catch(() => undefined); }, []);
   return (
     <>
       <h1>Study Room</h1>
-      <Suspense fallback={<p className="muted">Loading room…</p>}><RoomView /></Suspense>
+      <label className="room-picker">Where do you want to study?
+        <select value={roomId} onChange={(e) => { setRoomId(e.target.value); setNotice(''); }}>
+          <option value="">My personal room</option>
+          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.memberCount} of {r.maximumMembers})</option>)}
+        </select>
+      </label>
+      {notice && <p role="status" className="social-note">{notice}</p>}
+      <Suspense fallback={<p className="muted">Loading room…</p>}>
+        <RoomView roomId={roomId || null} onRemoved={() => { setRoomId(''); setNotice('You are no longer in that room.'); setRooms((l) => l.filter((r) => r.id !== roomId)); }} />
+      </Suspense>
     </>
   );
 }

@@ -220,12 +220,14 @@ Limits chosen in Phase 9a (not in the original documents): at most 5 open rooms 
 
 ## 6. WebSocket Contract
 
+Built in Phase 9b. Protocol: STOMP over WebSocket. The CONNECT frame must carry the header `Authorization: Bearer <access token>`; the handshake itself is open because browsers cannot add headers to it. Every later frame is checked: an expired token cuts the connection (the client reconnects with a fresh one), you may subscribe only to `/topic/rooms/{roomId}` for a room you are a member of and to `/user/queue/notifications`, and you may send only to `/app/rooms/{roomId}/move` (x, z, heading, moving) and `/app/rooms/{roomId}/status` (idle, focus or break) while you are present in that room. Invalid or too-frequent messages are dropped (20 moves per second, 10 status changes per 10 seconds). Position limits: x within 5, z within 4. Presence is kept in memory, so it works on one server instance only.
+
 Endpoint: /ws. Room topic pattern: /topic/rooms/{roomId}. Private user notifications: /user/queue/notifications.
 
 | **Event family** | **Event names** |
 | --- | --- |
-| Room | room.member.joined, room.member.left |
-| Player | player.position.updated, player.interaction |
+| Room | room.member.joined, room.member.left, room.state, room.removed (the last two added in 9b: your private channel gets the room's current players when you enter, and a notice if you are removed) |
+| Player | player.position.updated, player.interaction (not built), player.entered, player.left, player.status.updated (the last three added in 9b) |
 | Cat | cat.state.updated, cat.interaction.started, cat.interaction.ended |
 | Timer | timer.state.updated |
 | Task | task.updated |

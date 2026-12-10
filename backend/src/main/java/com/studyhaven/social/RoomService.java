@@ -1,5 +1,6 @@
 package com.studyhaven.social;
 
+import com.studyhaven.realtime.RoomBroadcaster;
 import com.studyhaven.security.SlidingWindowLimiter;
 import com.studyhaven.web.ApiException;
 import java.security.SecureRandom;
@@ -27,9 +28,10 @@ public class RoomService {
     private final FriendService friends;
     private final Clock clock;
     private final SlidingWindowLimiter codeTries;
+    private final RoomBroadcaster live;
 
-    public RoomService(JdbcTemplate jdbc, PersonLookup people, FriendService friends, Clock clock) {
-        this.jdbc = jdbc; this.people = people; this.friends = friends; this.clock = clock;
+    public RoomService(JdbcTemplate jdbc, PersonLookup people, FriendService friends, Clock clock, RoomBroadcaster live) {
+        this.live = live; this.jdbc = jdbc; this.people = people; this.friends = friends; this.clock = clock;
         this.codeTries = new SlidingWindowLimiter(10, Duration.ofMinutes(10), clock);
     }
 
@@ -103,6 +105,7 @@ public class RoomService {
         if (count("SELECT count(*) FROM room_members WHERE room_id = ?", r.id()) >= r.max()) throw ApiException.conflict("ROOM_FULL", "This room is full.");
         jdbc.update("INSERT INTO room_members (id, room_id, user_id, role) VALUES (?, ?, ?, 'member')", UUID.randomUUID(), r.id(), me);
         jdbc.update("UPDATE room_invitations SET status = 'accepted' WHERE room_id = ? AND invitee_id = ? AND status = 'pending'", r.id(), me);
+        live.memberJoined(r.id(), people.byId(me));
     }
 
     /** Public rooms need nothing. A private room needs its code or an unexpired invitation; otherwise it is "not found". */
@@ -141,6 +144,7 @@ public class RoomService {
         if (r == null || !isMember(id, me)) throw ApiException.notFound("Room not found.");
         boolean wasHost = count("SELECT count(*) FROM room_members WHERE room_id = ? AND user_id = ? AND role = 'host'", id, me) > 0;
         jdbc.update("DELETE FROM room_members WHERE room_id = ? AND user_id = ?", id, me);
+        live.memberLeft(id, me);
         if (count("SELECT count(*) FROM room_members WHERE room_id = ?", id) == 0) {
             jdbc.update("UPDATE study_rooms SET room_status = 'closed', updated_at = now() WHERE id = ?", id);
             jdbc.update("UPDATE room_invitations SET status = 'declined' WHERE room_id = ? AND status = 'pending'", id);
