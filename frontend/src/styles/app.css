@@ -109,3 +109,29 @@ b, .num { font-variant-numeric: tabular-nums; }
 .mini-timer { position: fixed; top: 64px; right: 16px; z-index: 20; display: flex; align-items: center; gap: 8px; background: var(--surface); padding: 6px 10px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
 .mini-clock { font-variant-numeric: tabular-nums; font-size: 18px; }
 .mini-timer .btn { padding: 3px 10px; font-size: 13px; }
+
+/* Phase 7: typing arena */
+.live { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.live b { font-size: 20px; }
+.passage { position: relative; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); cursor: text; margin: 8px 0; }
+.passage:focus-within { outline: 2px solid var(--accent); }
+.passage-text { margin: 0; font-size: 20px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+.ch-correct { color: #2e7d4f; }
+.ch-incorrect { color: #fff; background: #c0392b; border-radius: 3px; }
+.ch-current { background: var(--accent); color: var(--on-accent); border-radius: 3px; }
+.ch-pending { opacity: .6; }
+.typing-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; resize: none; cursor: text; border: 0; }
+.paused-note, .idle-note { margin-top: 6px; }
+.paused-note { font-weight: 600; }
+.results { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.results .headline { font-weight: 600; margin: 0 0 6px; }
+.results dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+.results dt { font-size: 12px; opacity: .75; } .results dd { margin: 0; font-size: 20px; font-weight: 600; }
+.kbd { margin-top: 12px; display: grid; gap: 4px; justify-items: center; user-select: none; }
+.kbd-row { display: flex; gap: 4px; }
+.key { min-width: 28px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--surface-2); font-size: 12px; font-family: ui-monospace, monospace; }
+.key-wide { min-width: 56px; } .key-space { min-width: 260px; }
+.key-hot { background: var(--accent); color: var(--on-accent); }
+
+.typing-layout { display: grid; gap: 16px; max-width: 980px; }
+.passage { max-height: 270px; overflow-y: auto; }
