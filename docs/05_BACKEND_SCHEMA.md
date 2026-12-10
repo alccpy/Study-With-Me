@@ -60,7 +60,7 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | furniture_items | id UUID PK; name; category; description; price BIGINT; asset_path; available BOOLEAN. | Furniture catalogue. |
 | user_inventory | id UUID PK; user_id UUID FK; furniture_id UUID FK; quantity; purchased_at. | Owned furniture. |
 | room_furniture | id UUID PK; room_id UUID FK; inventory_id UUID FK; position_x/y/z REAL; rotation_y REAL; scale_data JSONB; placed_at. | Placed room objects. |
-| sound_presets | id UUID PK; user_id UUID FK; preset_name; is_default BOOLEAN; created_at. | Saved audio mixes. |
+| sound_presets | id UUID PK; user_id UUID FK; preset_name; created_at. | Saved audio mixes. |
 | sound_preset_items | id UUID PK; preset_id UUID FK; sound_type; volume REAL; enabled BOOLEAN; intensity INTEGER. | Individual preset sources. |
 
 ## 4. Relationship Summary

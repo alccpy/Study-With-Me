@@ -9,9 +9,16 @@ export type Status = 'IDLE' | 'RUNNING' | 'PAUSED' | 'COMPLETED';
 export type Phase = 'focus' | 'short' | 'long';
 export type SessionType = 'focus' | 'short_break' | 'long_break' | 'countdown' | 'stopwatch';
 
-export interface PomodoroSettings { focusMin: number; shortMin: number; longMin: number }
-export const DEFAULT_POMODORO: PomodoroSettings = { focusMin: 25, shortMin: 5, longMin: 15 };
-export const LONG_BREAK_AFTER = 4;           // TRD: long break after four focus sessions
+/** Everything the user chooses for a Pomodoro run. */
+export interface PomodoroSettings {
+  focusMin: number; shortMin: number; longMin: number;   // minutes
+  sessions: number;                                      // focus sessions in the whole run
+  shortEvery: number;                                    // a short break after every N focus sessions
+  longEvery: number;                                     // a long break after every N focus sessions (wins when both apply)
+}
+export const DEFAULT_POMODORO: PomodoroSettings = { focusMin: 25, shortMin: 5, longMin: 15, sessions: 8, shortEvery: 1, longEvery: 4 };
+export const MIN_COUNT = 1;
+export const MAX_COUNT = 99;
 export const MIN_MINUTES = 1;
 export const MAX_MINUTES = 600;
 export const DEFAULT_COUNTDOWN_MIN = 10;
@@ -25,13 +32,24 @@ export interface TimerState {
   elapsedBefore: number;            // ms accumulated before the current run segment
   runStartedAt: number | null;      // epoch ms when the current run segment began
   sessionStartedAt: number | null;  // epoch ms of the first start of this session (for history)
-  phase: Phase; focusDone: number;  // focus sessions finished in the current cycle (0..3)
+  phase: Phase; focusDone: number;  // focus sessions finished so far in this run
   pomodoro: PomodoroSettings; countdownMin: number;
 }
 export interface TickEvent { record: SessionRecord; next: Phase | null }
 
 const MIN = 60_000;
 export const isValidMinutes = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= MIN_MINUTES && n <= MAX_MINUTES;
+export const isValidCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= MIN_COUNT && n <= MAX_COUNT;
+export const isValidPomodoro = (p: Partial<PomodoroSettings>): p is PomodoroSettings =>
+  isValidMinutes(p.focusMin) && isValidMinutes(p.shortMin) && isValidMinutes(p.longMin) && isValidCount(p.sessions) && isValidCount(p.shortEvery) && isValidCount(p.longEvery);
+
+/** What follows a finished focus session: a long break, a short break, straight into the next session, or the end of the run. */
+export function afterFocus(done: number, p: PomodoroSettings): Phase | 'end' {
+  if (done >= p.sessions) return 'end';
+  if (done % p.longEvery === 0) return 'long';
+  if (done % p.shortEvery === 0) return 'short';
+  return 'focus';
+}
 export const phaseMs = (p: PomodoroSettings, phase: Phase) => (phase === 'focus' ? p.focusMin : phase === 'short' ? p.shortMin : p.longMin) * MIN;
 const phaseType: Record<Phase, SessionType> = { focus: 'focus', short: 'short_break', long: 'long_break' };
 
@@ -67,24 +85,28 @@ export function pause(t: TimerState, now: number): TimerState {
 
 const recordId = (type: SessionType, startedAt: number, endedAt: number) => `${type}-${startedAt}-${endedAt}`;
 
+/** Reset discards the session and returns to IDLE. Nothing is recorded. */
+export function reset(t: TimerState): TimerState { return initialTimer(t.mode, t.pomodoro, t.countdownMin); }
+
 /**
- * Reset returns to IDLE. A stopwatch that has run is recorded (it has no other way to finish);
- * unfinished focus/break/countdown sessions are not recorded, because only completed sessions are (PRD 2.5).
+ * End is the stopwatch's way to finish: it freezes the time and records a completed session.
+ * (A run shorter than one second is just discarded.) Only ending records a stopwatch.
  */
-export function reset(t: TimerState, now: number): { state: TimerState; record: SessionRecord | null } {
-  let record: SessionRecord | null = null;
+export function end(t: TimerState, now: number): { state: TimerState; record: SessionRecord | null } {
+  if (t.mode !== 'stopwatch' || (t.status !== 'RUNNING' && t.status !== 'PAUSED') || t.sessionStartedAt == null) return { state: t, record: null };
   const el = elapsedMs(t, now);
-  if (t.mode === 'stopwatch' && (t.status === 'RUNNING' || t.status === 'PAUSED') && el >= 1000 && t.sessionStartedAt != null) {
-    record = { id: recordId('stopwatch', t.sessionStartedAt, now), type: 'stopwatch', startedAt: t.sessionStartedAt, endedAt: now, durationSeconds: Math.round(el / 1000), completed: true };
-  }
-  return { state: initialTimer(t.mode, t.pomodoro, t.countdownMin), record };
+  if (el < 1000) return { state: reset(t), record: null };
+  return {
+    state: { ...t, status: 'COMPLETED', elapsedBefore: el, runStartedAt: null },
+    record: { id: recordId('stopwatch', t.sessionStartedAt, now), type: 'stopwatch', startedAt: t.sessionStartedAt, endedAt: now, durationSeconds: Math.round(el / 1000), completed: true },
+  };
 }
 
 /** Switching tool or changing settings is only allowed while nothing is in progress. */
 export const canConfigure = (t: TimerState) => t.status === 'IDLE' || t.status === 'COMPLETED';
 export function setMode(t: TimerState, mode: Mode): TimerState { return canConfigure(t) ? initialTimer(mode, t.pomodoro, t.countdownMin) : t; }
 export function setPomodoro(t: TimerState, p: PomodoroSettings): TimerState {
-  if (!canConfigure(t) || ![p.focusMin, p.shortMin, p.longMin].every(isValidMinutes)) return t;
+  if (!canConfigure(t) || !isValidPomodoro(p)) return t;
   return t.mode === 'pomodoro' ? initialTimer('pomodoro', p, t.countdownMin) : { ...t, pomodoro: p };
 }
 export function setCountdown(t: TimerState, min: number): TimerState {
@@ -110,10 +132,15 @@ export function tick(t: TimerState, now: number): { state: TimerState; events: T
       break;
     }
     const type = phaseType[s.phase];
-    let next: Phase, focusDone = s.focusDone;
-    if (s.phase === 'focus') { focusDone += 1; next = focusDone >= LONG_BREAK_AFTER ? 'long' : 'short'; }
-    else { next = 'focus'; if (s.phase === 'long') focusDone = 0; }
-    events.push({ record: { id: recordId(type, s.sessionStartedAt, endAt), type, startedAt: s.sessionStartedAt, endedAt: endAt, durationSeconds: secs, completed: true }, next });
+    const record: SessionRecord = { id: recordId(type, s.sessionStartedAt, endAt), type, startedAt: s.sessionStartedAt, endedAt: endAt, durationSeconds: secs, completed: true };
+    let next: Phase | 'end' = 'focus', focusDone = s.focusDone;
+    if (s.phase === 'focus') { focusDone += 1; next = afterFocus(focusDone, s.pomodoro); }
+    if (next === 'end') {   // the last focus session just finished: the whole run is complete
+      events.push({ record, next: null });
+      s = { ...s, status: 'COMPLETED', focusDone, elapsedBefore: s.durationMs, runStartedAt: null };
+      break;
+    }
+    events.push({ record, next });
     s = { ...s, phase: next, focusDone, durationMs: phaseMs(s.pomodoro, next), elapsedBefore: 0, runStartedAt: endAt, sessionStartedAt: endAt };
   }
   return { state: s, events };
@@ -123,16 +150,16 @@ export function tick(t: TimerState, now: number): { state: TimerState; events: T
 export function normalizeTimer(raw: unknown): TimerState {
   if (!raw || typeof raw !== 'object') return initialTimer();
   const r = raw as Record<string, unknown>;
-  const pr = (r.pomodoro ?? {}) as Record<string, unknown>;
-  const pomodoro: PomodoroSettings = isValidMinutes(pr.focusMin) && isValidMinutes(pr.shortMin) && isValidMinutes(pr.longMin)
-    ? { focusMin: pr.focusMin, shortMin: pr.shortMin, longMin: pr.longMin } : DEFAULT_POMODORO;
+  const pr = (r.pomodoro ?? {}) as Partial<PomodoroSettings>;
+  const pomodoro: PomodoroSettings = isValidPomodoro(pr)
+    ? { focusMin: pr.focusMin, shortMin: pr.shortMin, longMin: pr.longMin, sessions: pr.sessions, shortEvery: pr.shortEvery, longEvery: pr.longEvery } : DEFAULT_POMODORO;
   const countdownMin = isValidMinutes(r.countdownMin) ? r.countdownMin : DEFAULT_COUNTDOWN_MIN;
   const mode: Mode = r.mode === 'countdown' || r.mode === 'stopwatch' ? r.mode : 'pomodoro';
   const base = initialTimer(mode, pomodoro, countdownMin);
   const status = r.status === 'RUNNING' || r.status === 'PAUSED' || r.status === 'COMPLETED' ? r.status : 'IDLE';
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
   const phase: Phase = r.phase === 'short' || r.phase === 'long' ? r.phase : 'focus';
-  const focusDone = typeof r.focusDone === 'number' && Number.isInteger(r.focusDone) && r.focusDone >= 0 && r.focusDone < LONG_BREAK_AFTER ? r.focusDone : 0;
+  const focusDone = typeof r.focusDone === 'number' && Number.isInteger(r.focusDone) && r.focusDone >= 0 && r.focusDone <= pomodoro.sessions ? r.focusDone : 0;
   if (status === 'IDLE') return base;
   const sessionStartedAt = num(r.sessionStartedAt), elapsedBefore = num(r.elapsedBefore), runStartedAt = num(r.runStartedAt);
   if (sessionStartedAt == null || elapsedBefore == null || (status === 'RUNNING' && runStartedAt == null)) return base;
@@ -142,4 +169,5 @@ export function normalizeTimer(raw: unknown): TimerState {
 
 export const sessionLabel = (t: TimerState) =>
   t.mode === 'stopwatch' ? 'Stopwatch' : t.mode === 'countdown' ? 'Countdown'
-  : t.phase === 'focus' ? `Focus (${t.focusDone + 1} of ${LONG_BREAK_AFTER})` : t.phase === 'short' ? 'Short break' : 'Long break';
+  : t.status === 'COMPLETED' ? `Pomodoro (${t.pomodoro.sessions} sessions)`
+  : t.phase === 'focus' ? `Focus (${t.focusDone + 1} of ${t.pomodoro.sessions})` : t.phase === 'short' ? 'Short break' : 'Long break';

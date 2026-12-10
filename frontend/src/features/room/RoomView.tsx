@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../../app/SettingsContext';
+import { useAudio } from '../audio/AudioProvider';
+import MediaDialog, { type MediaKind } from '../audio/MediaDialog';
 import { BREEDS, CAT_VARIANTS, colorsFor, findVariant } from '../cat/variants';
 import type { Needs } from '../cat/catSim';
 import { MOODS, type Mood } from './moods';
@@ -20,6 +22,11 @@ const NEEDS: { key: keyof Needs; label: string }[] = [
 ];
 
 export default function RoomView() {
+  const { holdMedia, releaseMedia } = useAudio();
+  const [media, setMedia] = useState<MediaKind | null>(null);
+  const openMedia = (k: MediaKind) => { holdMedia(); setMedia(k); };
+  const closeMedia = () => { setMedia(null); releaseMedia(); };
+  useEffect(() => releaseMedia, [releaseMedia]);   // leaving the room with a pop-up open brings the sound back
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<RoomEngine | null>(null);
   const { reducedMotion } = useSettings();
@@ -103,6 +110,11 @@ export default function RoomView() {
         {!near && <span className="muted small">Walk close to the cat to pet, feed or water it</span>}
       </div>
       <p className="room-help">Move: W A S D or arrows · Interact: E</p>
+      <div className="media-bar" role="group" aria-label="Music services">
+        <button type="button" className="btn btn-secondary" aria-label="Open YouTube" onClick={() => openMedia('youtube')}>📺 YouTube</button>
+        <button type="button" className="btn btn-secondary" aria-label="Open Spotify" onClick={() => openMedia('spotify')}>🎧 Spotify</button>
+      </div>
+      {media && <MediaDialog kind={media} onClose={closeMedia} />}
       {nearby && <button className="btn btn-primary room-prompt" onClick={() => engine.current?.interact()}>[E] {nearby.label}</button>}
       <p className="room-msg" role="status">{msg}</p>
     </div>

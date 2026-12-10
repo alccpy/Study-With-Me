@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_POMODORO, displayMs, elapsedMs, formatClock, initialTimer, normalizeTimer, pause, progress, remainingMs, reset, setCountdown, setMode, setPomodoro, start, tick,
+  DEFAULT_POMODORO, afterFocus, displayMs, elapsedMs, end, formatClock, initialTimer, normalizeTimer, pause, progress, remainingMs, reset, sessionLabel, setCountdown, setMode, setPomodoro, start, tick,
 } from './timerState';
 import { completeTask, createTask, deleteTask, isOverdue, isValidDate, normalizeTasks, reopenTask, taskProgress, updateTask, validateTask } from './tasksState';
 
 const MIN = 60_000, T0 = 1_700_000_000_000;
 
 describe('timer state machine', () => {
-  it('starts IDLE with default 25/5/15 pomodoro', () => {
+  it('starts IDLE with the default 25/5/15 pomodoro', () => {
     const t = initialTimer();
     expect(t.status).toBe('IDLE'); expect(t.pomodoro).toEqual(DEFAULT_POMODORO); expect(remainingMs(t, T0)).toBe(25 * MIN);
+    expect(DEFAULT_POMODORO).toMatchObject({ sessions: 8, shortEvery: 1, longEvery: 4 });
   });
   it('derives remaining time from timestamps, not ticks', () => {
     const t = start(initialTimer('countdown'), T0);
@@ -45,7 +46,7 @@ describe('timer state machine', () => {
     let s = start(initialTimer(), T0), now = T0; const types: string[] = [];
     for (let i = 0; i < 8; i++) { now += (s.phase === 'focus' ? 25 : s.phase === 'short' ? 5 : 15) * MIN; const r = tick(s, now); types.push(...r.events.map((e) => e.record.type)); s = r.state; }
     expect(types).toEqual(['focus', 'short_break', 'focus', 'short_break', 'focus', 'short_break', 'focus', 'long_break']);
-    expect(s.phase).toBe('focus'); expect(s.focusDone).toBe(0);
+    expect(s.phase).toBe('focus'); expect(s.focusDone).toBe(4);   // four focus sessions finished so far
   });
   it('catches up on several phases after a long inactive tab', () => {
     const r = tick(start(initialTimer(), T0), T0 + 62 * MIN);          // 25+5+25+5 = 60, then 2 min into focus
@@ -54,33 +55,78 @@ describe('timer state machine', () => {
     expect(new Set(r.events.map((e) => e.record.id)).size).toBe(4);
   });
   it('honours custom durations', () => {
-    const t = setPomodoro(initialTimer(), { focusMin: 50, shortMin: 10, longMin: 30 });
+    const t = setPomodoro(initialTimer(), { ...DEFAULT_POMODORO, focusMin: 50, shortMin: 10, longMin: 30 });
     expect(remainingMs(t, T0)).toBe(50 * MIN);
     expect(tick(start(t, T0), T0 + 50 * MIN).state.durationMs).toBe(10 * MIN);
   });
   it('rejects invalid durations and changes while running', () => {
     const t = initialTimer();
-    expect(setPomodoro(t, { focusMin: 0, shortMin: 5, longMin: 15 })).toBe(t);
-    expect(setPomodoro(t, { focusMin: 1.5, shortMin: 5, longMin: 15 })).toBe(t);
-    expect(setPomodoro(t, { focusMin: 601, shortMin: 5, longMin: 15 })).toBe(t);
+    const P = DEFAULT_POMODORO;
+    expect(setPomodoro(t, { ...P, focusMin: 0 })).toBe(t);
+    expect(setPomodoro(t, { ...P, focusMin: 1.5 })).toBe(t);
+    expect(setPomodoro(t, { ...P, focusMin: 601 })).toBe(t);
+    for (const bad of [{ sessions: 0 }, { sessions: 100 }, { shortEvery: 0 }, { longEvery: 2.5 }, { longEvery: -1 }]) expect(setPomodoro(t, { ...P, ...bad })).toBe(t);
     expect(setCountdown(initialTimer('countdown'), -3).countdownMin).toBe(10);
     const running = start(t, T0);
-    expect(setPomodoro(running, { focusMin: 30, shortMin: 5, longMin: 15 })).toBe(running);
+    expect(setPomodoro(running, { ...P, focusMin: 30 })).toBe(running);
     expect(setMode(running, 'stopwatch')).toBe(running);
   });
-  it('stopwatch counts up, pauses, and is recorded on reset', () => {
+  it('stopwatch: start, pause, resume; End records a completed session', () => {
     let t = start(initialTimer('stopwatch'), T0);
     expect(displayMs(t, T0 + 90_000)).toBe(90_000); expect(progress(t, T0 + 90_000)).toBe(0);
-    expect(tick(t, T0 + 99 * MIN).events).toHaveLength(0);
+    expect(tick(t, T0 + 99 * MIN).events).toHaveLength(0);       // a stopwatch never finishes by itself
     t = pause(t, T0 + 2 * MIN);
-    const r = reset(t, T0 + 5 * MIN);
+    expect(displayMs(t, T0 + 50 * MIN)).toBe(2 * MIN);
+    const r = end(t, T0 + 5 * MIN);
+    expect(r.state.status).toBe('COMPLETED'); expect(displayMs(r.state, T0 + 99 * MIN)).toBe(2 * MIN);
     expect(r.record).toMatchObject({ type: 'stopwatch', durationSeconds: 120, completed: true });
-    expect(r.state.status).toBe('IDLE'); expect(elapsedMs(r.state, T0)).toBe(0);
+    expect(start(r.state, T0 + 6 * MIN).status).toBe('COMPLETED');   // reset before running again
+    expect(reset(r.state).status).toBe('IDLE');
   });
-  it('reset of an unfinished pomodoro or countdown records nothing', () => {
-    const t = start(initialTimer(), T0);
-    const r = reset(t, T0 + 10 * MIN);
-    expect(r.record).toBeNull(); expect(r.state).toMatchObject({ status: 'IDLE', phase: 'focus', focusDone: 0 });
+  it('ending while running counts the time up to the moment of End', () => {
+    const r = end(start(initialTimer('stopwatch'), T0), T0 + 65_000);
+    expect(r.record).toMatchObject({ durationSeconds: 65, startedAt: T0, endedAt: T0 + 65_000 });
+  });
+  it('stopwatch Reset discards: nothing is recorded', () => {
+    const t = pause(start(initialTimer('stopwatch'), T0), T0 + 5 * MIN);
+    const s = reset(t);
+    expect(s).toMatchObject({ status: 'IDLE', mode: 'stopwatch' }); expect(elapsedMs(s, T0 + 9 * MIN)).toBe(0);
+  });
+  it('End is only for a stopwatch that has started, and ignores runs under a second', () => {
+    expect(end(initialTimer('stopwatch'), T0).record).toBeNull();
+    expect(end(start(initialTimer('countdown'), T0), T0 + 5000).record).toBeNull();
+    const quick = end(start(initialTimer('stopwatch'), T0), T0 + 400);
+    expect(quick.record).toBeNull(); expect(quick.state.status).toBe('IDLE');
+  });
+  it('reset of an unfinished pomodoro returns to the first session', () => {
+    const s = reset(start(initialTimer(), T0));
+    expect(s).toMatchObject({ status: 'IDLE', phase: 'focus', focusDone: 0 });
+  });
+  it('decides breaks from the user\'s own session counts', () => {
+    const p = { ...DEFAULT_POMODORO, sessions: 6, shortEvery: 2, longEvery: 3 };
+    expect([1, 2, 3, 4, 5, 6].map((n) => afterFocus(n, p))).toEqual(['focus', 'short', 'long', 'short', 'focus', 'end']);
+    expect(afterFocus(4, { ...DEFAULT_POMODORO, sessions: 4 })).toBe('end');          // no break after the last session
+    expect(afterFocus(3, { ...DEFAULT_POMODORO, shortEvery: 1, longEvery: 3 })).toBe('long');   // long wins
+  });
+  it('runs a custom pomodoro to the end and then completes', () => {
+    const t0 = setPomodoro(initialTimer(), { focusMin: 10, shortMin: 2, longMin: 6, sessions: 3, shortEvery: 2, longEvery: 5 });
+    expect(sessionLabel(t0)).toBe('Focus (1 of 3)');
+    let r = tick(start(t0, T0), T0 + 10 * MIN);                       // focus 1 -> straight into focus 2
+    expect(r.state).toMatchObject({ phase: 'focus', focusDone: 1, status: 'RUNNING' }); expect(r.events[0].next).toBe('focus');
+    r = tick(r.state, T0 + 20 * MIN);                                 // focus 2 -> short break (every 2)
+    expect(r.state.phase).toBe('short'); expect(remainingMs(r.state, T0 + 20 * MIN)).toBe(2 * MIN);
+    r = tick(r.state, T0 + 22 * MIN);                                 // break over -> focus 3
+    expect(sessionLabel(r.state)).toBe('Focus (3 of 3)');
+    r = tick(r.state, T0 + 32 * MIN);                                 // focus 3 is the last one
+    expect(r.state.status).toBe('COMPLETED'); expect(r.events).toHaveLength(1); expect(r.events[0].next).toBeNull();
+    expect(sessionLabel(r.state)).toBe('Pomodoro (3 sessions)');
+    expect(tick(r.state, T0 + 99 * MIN).events).toHaveLength(0);
+    expect(r.events[0].record).toMatchObject({ type: 'focus', durationSeconds: 600 });
+  });
+  it('catching up after a long sleep stops at the end of the run', () => {
+    const t0 = setPomodoro(initialTimer(), { ...DEFAULT_POMODORO, sessions: 2 });
+    const r = tick(start(t0, T0), T0 + 600 * MIN);
+    expect(r.state.status).toBe('COMPLETED'); expect(r.events.map((e) => e.record.type)).toEqual(['focus', 'short_break', 'focus']);
   });
   it('progress runs 0 → 1', () => {
     const t = start(initialTimer('countdown'), T0);
@@ -93,7 +139,7 @@ describe('timer state machine', () => {
     const t = start(initialTimer(), T0);
     const restored = normalizeTimer(JSON.parse(JSON.stringify(t)));
     expect(remainingMs(restored, T0 + 5 * MIN)).toBe(20 * MIN);
-    for (const bad of [null, 'x', 5, {}, { status: 'RUNNING' }, { mode: 'pomodoro', status: 'RUNNING', sessionStartedAt: 'a' }, { pomodoro: { focusMin: -1 } }]) {
+    for (const bad of [null, 'x', 5, {}, { status: 'RUNNING' }, { mode: 'pomodoro', status: 'RUNNING', sessionStartedAt: 'a' }, { pomodoro: { focusMin: -1 } }, { pomodoro: { ...DEFAULT_POMODORO, sessions: 0 } }]) {
       expect(['IDLE']).toContain(normalizeTimer(bad).status);
     }
     expect(normalizeTimer({ ...t, elapsedBefore: 9e12, status: 'PAUSED', runStartedAt: null }).elapsedBefore).toBe(25 * MIN);

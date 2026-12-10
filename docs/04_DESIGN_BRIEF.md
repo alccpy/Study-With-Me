@@ -88,7 +88,7 @@ Use friendly, stylized 3D characters with clear silhouettes and readable animati
 
 - Rain intensity has clear named levels from off to downpour.
 
-- Music player shows track/source information where permitted and can be minimized.
+- Music player shows track/source information where permitted. The built-in Lofi player can be minimized; YouTube and Spotify open in a pop-up that must stay visible while playing.
 
 - Use smooth transitions and avoid sudden volume changes.
 

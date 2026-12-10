@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AudioEngine } from './audioEngine';
 import { LofiPlayer } from './lofiPlayer';
 import {
-  addPreset, deletePreset, normalizeMixer, normalizePresets, presetFromMixer, setDefaultPreset, validatePresetName,
+  addPreset, deletePreset, normalizeMixer, normalizePresets, presetFromMixer, validatePresetName,
   type NameError, type Preset,
 } from './mixerState';
 
@@ -18,19 +18,15 @@ function load(): { mixer: unknown; presets: Preset[] } {
 
 interface Ctx {
   engine: AudioEngine; lofi: LofiPlayer; presets: Preset[];
-  savePreset: (name: string) => NameError; removePreset: (name: string) => void; makeDefault: (name: string | null) => void;
+  savePreset: (name: string) => NameError; removePreset: (name: string) => void;
+  /** Stops ambient sound and Lofi while a YouTube/Spotify pop-up is open; releaseMedia() brings back what was playing. */
+  holdMedia: () => void; releaseMedia: () => void;
 }
 const AudioCtx = createContext<Ctx | null>(null);
 
 export function AudioProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(load);
-  const engine = useMemo(() => {
-    const e = new AudioEngine(initial.mixer);
-    // Startup mix: when the user marked a preset as default and nothing was saved yet, it is the starting mix.
-    const def = initial.presets.find((p) => p.isDefault);
-    if (def && initial.mixer == null) e.applyPresetSilently(def);
-    return e;
-  }, [initial]);
+  const engine = useMemo(() => new AudioEngine(initial.mixer), [initial]);
   const lofi = useMemo(() => new LofiPlayer(engine), [engine]);
   const [presets, setPresets] = useState<Preset[]>(initial.presets);
   const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
@@ -53,9 +49,20 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     return null;
   }, [presets, engine]);
   const removePreset = useCallback((name: string) => setPresets((l) => deletePreset(l, name)), []);
-  const makeDefault = useCallback((name: string | null) => setPresets((l) => setDefaultPreset(l, name)), []);
+  const holding = useRef(false), lofiWasPlaying = useRef(false);
+  const holdMedia = useCallback(() => {
+    if (holding.current) return;
+    holding.current = true; lofiWasPlaying.current = lofi.getSnapshot().state === 'playing';
+    lofi.pause(); engine.hold();
+  }, [engine, lofi]);
+  const releaseMedia = useCallback(() => {
+    if (!holding.current) return;
+    holding.current = false; engine.release();
+    if (lofiWasPlaying.current) void lofi.play();
+    lofiWasPlaying.current = false;
+  }, [engine, lofi]);
 
-  const value = useMemo(() => ({ engine, lofi, presets, savePreset, removePreset, makeDefault }), [engine, lofi, presets, savePreset, removePreset, makeDefault]);
+  const value = useMemo(() => ({ engine, lofi, presets, savePreset, removePreset, holdMedia, releaseMedia }), [engine, lofi, presets, savePreset, removePreset, holdMedia, releaseMedia]);
   return <AudioCtx.Provider value={value}>{children}</AudioCtx.Provider>;
 }
 

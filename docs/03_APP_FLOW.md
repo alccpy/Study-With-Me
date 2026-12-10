@@ -16,7 +16,7 @@
 | Home | Dashboard, recent activity, daily quests, quick entry to room |
 | Study Room | Personal room, public rooms, private rooms, room customization |
 | Productivity | Pomodoro, countdown, stopwatch, task manager |
-| Typing Arena | Time, word, accuracy, sentence, paragraph, custom and programming practice |
+| Typing Arena | Time, word, accuracy, sentence, paragraph and programming practice |
 | Sound Studio | Ambient mixer, presets and music player |
 | Friends | Friend list, requests, invitations and multiplayer sessions |
 | Rewards | Daily quests, XP, coins, achievements and streaks |
@@ -114,7 +114,7 @@
 
 44. Timer starts and displays progress.
 
-45. User may pause, resume or reset where allowed.
+45. User may pause, resume or reset where allowed. A stopwatch can also be ended, which records it as completed.
 
 46. Timer completion triggers notification.
 
@@ -124,7 +124,7 @@
 
 48. User selects mode, difficulty and duration.
 
-49. System loads a passage or custom text.
+49. System loads a passage.
 
 50. Challenge begins on the first valid input or explicit start action, according to mode.
 

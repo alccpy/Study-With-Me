@@ -2,7 +2,7 @@ import type { AudioEngine } from './audioEngine';
 import { barSeconds, midiToHz, scheduleBar, trackSeconds, TRACKS, type LofiTrack, type NoteEvent } from './lofi';
 
 export type PlayState = 'stopped' | 'playing' | 'paused';
-export interface LofiSnapshot { state: PlayState; track: LofiTrack; elapsed: number; duration: number }
+export interface LofiSnapshot { state: PlayState; track: LofiTrack; elapsed: number; duration: number; shuffle: boolean }
 
 /** Plays the generated Lofi playlist through the engine's music bus. Notes are scheduled a little ahead of time. */
 export class LofiPlayer {
@@ -17,6 +17,8 @@ export class LofiPlayer {
   private listeners = new Set<() => void>();
   private reverb: ConvolverNode | null = null;
   private tick = 0;
+  private shuffleOn = false;
+  private played: number[] = [];   // tracks played before the current one (for Previous while shuffling)
 
   constructor(private engine: AudioEngine) { this.snap = this.makeSnap(); }
 
@@ -25,7 +27,7 @@ export class LofiPlayer {
   private makeSnap(): LofiSnapshot {
     const track = TRACKS[this.index], ctx = this.engine.ctx;
     const elapsed = this.state === 'stopped' || !ctx ? 0 : Math.max(0, Math.min(trackSeconds(track), this.bar * barSeconds(track) + Math.max(0, ctx.currentTime - (this.nextBarTime - barSeconds(track))) ));
-    return { state: this.state, track, elapsed, duration: trackSeconds(track) };
+    return { state: this.state, track, elapsed, duration: trackSeconds(track), shuffle: this.shuffleOn };
   }
   private emit() { this.snap = this.makeSnap(); this.listeners.forEach((l) => l()); }
 
@@ -47,7 +49,7 @@ export class LofiPlayer {
     this.startCrackle(ctx);
     this.out.gain.cancelScheduledValues(ctx.currentTime);
     this.out.gain.setTargetAtTime(1, ctx.currentTime, 0.25);
-    if (this.state === 'stopped') { this.bar = 0; }
+    if (this.state === 'stopped') { this.bar = 0; if (this.shuffleOn) this.index = this.randomOther(); }
     this.nextBarTime = ctx.currentTime + 0.12;
     this.state = 'playing';
     window.clearInterval(this.timer);
@@ -65,11 +67,17 @@ export class LofiPlayer {
     this.emit();
   }
   toggle() { return this.state === 'playing' ? (this.pause(), Promise.resolve()) : this.play(); }
-  next() { this.jump((this.index + 1) % TRACKS.length); }
+  setShuffle(on: boolean) { this.shuffleOn = on; this.emit(); }
+  private randomOther() { return (this.index + 1 + Math.floor(Math.random() * (TRACKS.length - 1))) % TRACKS.length; }
+  private following() { return this.shuffleOn ? this.randomOther() : (this.index + 1) % TRACKS.length; }
+  next() { this.jump(this.following()); }
   prev() {
-    if (this.state === 'playing' && this.snap.elapsed > 3) this.jump(this.index); else this.jump((this.index - 1 + TRACKS.length) % TRACKS.length);
+    if (this.state === 'playing' && this.snap.elapsed > 3) this.jump(this.index, false);
+    else if (this.shuffleOn && this.played.length) this.jump(this.played.pop()!, false);
+    else this.jump((this.index - 1 + TRACKS.length) % TRACKS.length, false);
   }
-  private jump(i: number) {
+  private jump(i: number, remember = true) {
+    if (remember && i !== this.index) this.played = [...this.played, this.index].slice(-20);
     this.index = i; this.bar = 0;
     this.emit();
   }
@@ -82,6 +90,9 @@ export class LofiPlayer {
       for (const e of scheduleBar(track, this.bar)) this.play1(e, this.nextBarTime + e.time);
       this.nextBarTime += barSeconds(track);
       this.bar++;
+      if (this.bar >= track.bars) {   // the track is over: move on to the next one (random while shuffling)
+        this.played = [...this.played, this.index].slice(-20); this.index = this.following(); this.bar = 0;
+      }
     }
     if (++this.tick % 12 === 0) this.emit(); // ~2x a second for the progress display
   }

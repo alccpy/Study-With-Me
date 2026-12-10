@@ -18,7 +18,7 @@ export default function TimerDock() {
       {active && !onProductivity && (
         <div className="mini-timer" aria-label="Running timer">
           <span className="muted small">{sessionLabel(timer)}</span>
-          <strong className="mini-clock">{formatClock(displayMs(timer, now))}</strong>
+          <strong className="mini-clock">{formatClock(displayMs(timer, now), timer.mode === 'stopwatch' ? 'floor' : 'ceil')}</strong>
           <button type="button" className="btn btn-secondary" onClick={timer.status === 'RUNNING' ? pause : start}>{timer.status === 'RUNNING' ? 'Pause' : 'Resume'}</button>
           <Link className="btn btn-secondary" to="/productivity">Open</Link>
         </div>

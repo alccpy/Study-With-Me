@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAudio } from '../audio/AudioProvider';
 import {
-  normalizeTimer, pause, reset, setCountdown, setMode, setPomodoro, start, tick,
+  end, normalizeTimer, pause, reset, setCountdown, setMode, setPomodoro, start, tick,
   type Mode, type PomodoroSettings, type SessionRecord, type TickEvent, type TimerState,
 } from './timerState';
 import {
@@ -24,7 +24,7 @@ function normalizeHistory(raw: unknown): SessionRecord[] {
 
 export function noticeFor(e: TickEvent): string {
   switch (e.record.type) {
-    case 'focus': return e.next === 'long' ? 'Focus session complete. Time for a long break.' : 'Focus session complete. Time for a short break.';
+    case 'focus': return e.next === null ? 'All focus sessions complete. Well done!' : e.next === 'focus' ? 'Focus session complete. Next session starts now.' : e.next === 'long' ? 'Focus session complete. Time for a long break.' : 'Focus session complete. Time for a short break.';
     case 'short_break': case 'long_break': return 'Break is over. Back to focus.';
     case 'countdown': return 'Countdown finished.';
     default: return 'Session recorded.';
@@ -34,7 +34,7 @@ export function noticeFor(e: TickEvent): string {
 interface Value {
   timer: TimerState; now: number; history: SessionRecord[]; tasks: Task[]; notice: string | null;
   dismissNotice: () => void;
-  start: () => void; pause: () => void; reset: () => void;
+  start: () => void; pause: () => void; reset: () => void; end: () => void;
   setMode: (m: Mode) => void; setPomodoro: (p: PomodoroSettings) => void; setCountdown: (min: number) => void;
   addTask: (i: TaskInput) => TaskErrors; editTask: (id: string, i: TaskInput) => TaskErrors;
   removeTask: (id: string) => void; changeStatus: (id: string, s: TaskStatus) => void; finishTask: (id: string) => void;
@@ -87,7 +87,8 @@ export function ProductivityProvider({ children }: { children: ReactNode }) {
     dismissNotice: () => setNotice(null),
     start: () => { void engine.unlock(); const t = Date.now(); setNow(t); commit(start(timerRef.current, t)); },
     pause: () => { const t = Date.now(); setNow(t); commit(pause(timerRef.current, t)); },
-    reset: () => { const t = Date.now(); setNow(t); const r = reset(timerRef.current, t); commit(r.state, [], r.record ? [r.record] : []); },
+    reset: () => { setNow(Date.now()); commit(reset(timerRef.current)); },
+    end: () => { const t = Date.now(); setNow(t); const r = end(timerRef.current, t); commit(r.state, [], r.record ? [r.record] : []); },
     setMode: (m) => commit(setMode(timerRef.current, m)),
     setPomodoro: (p) => commit(setPomodoro(timerRef.current, p)),
     setCountdown: (min) => commit(setCountdown(timerRef.current, min)),

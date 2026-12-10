@@ -71,6 +71,8 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 
 - Save and restore sound presets; loop audio smoothly.
 
+- No preset plays automatically and there is no default preset: the user chooses what to hear, or uses shuffle play for a random mix.
+
 ### 2.4 Music player — Should have
 
 - Provide built-in appropriately licensed Lofi playlists.
@@ -79,13 +81,17 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 
 - Support Spotify integration subject to Spotify policies and account requirements.
 
-- Provide supported playback controls and a minimized player.
+- Provide supported playback controls and a minimized player for the built-in Lofi playlists, with shuffle play.
+
+- YouTube and Spotify open in a pop-up from icons in the Study Room. While the pop-up is open, ambient sound and Lofi stop; when it is closed they continue.
 
 ### 2.5 Productivity timers — Must have
 
 - Start, pause and reset Pomodoro, countdown and stopwatch tools.
 
-- Customize focus, short-break and long-break durations.
+- The stopwatch also has End: only ending a stopwatch records it as a completed session; Reset discards it.
+
+- Customize focus, short-break and long-break durations, the total number of sessions, the number of sessions until a short break and the number of sessions until a long break.
 
 - Automatically transition between configured Pomodoro phases.
 
@@ -145,7 +151,9 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 
 ### 2.10 Typing Arena — MVP feature
 
-- Support time, word, accuracy, sentence, paragraph and custom-text practice.
+- Support time, word, accuracy, sentence and paragraph practice. Custom-text practice is not included (decision: user, 2026-12-10).
+
+- Time mode runs for a fixed 30 seconds; Word mode is a fixed text of 400 words; every mode uses consecutive sentences read as one paragraph. Accuracy mode uses the same text as Paragraph mode and is scored on accuracy (0–100%). Word mode is not offered for programming practice.
 
 - Provide beginner, intermediate, advanced, expert and programming difficulty.
 

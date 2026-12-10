@@ -23,7 +23,7 @@ export interface MixerState {
 }
 /** Mirrors the sound_presets / sound_preset_items tables in the backend schema. */
 export interface PresetItem { soundType: SourceId; volume: number; enabled: boolean; intensity: number }
-export interface Preset { name: string; isDefault: boolean; items: PresetItem[] }
+export interface Preset { name: string; items: PresetItem[] }
 
 export const MAX_PRESETS = 20;
 export const clamp01 = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
@@ -63,9 +63,9 @@ export function setRainLevel(s: MixerState, level: number): MixerState {
 }
 
 /* ---------- presets ---------- */
-export function presetFromMixer(name: string, s: MixerState, isDefault = false): Preset {
+export function presetFromMixer(name: string, s: MixerState): Preset {
   return {
-    name: name.trim(), isDefault,
+    name: name.trim(),
     items: SOURCE_IDS.map((id) => ({ soundType: id, volume: s.sources[id].volume, enabled: isAudible(s, id), intensity: id === 'rain' ? s.rainLevel : 0 })),
   };
 }
@@ -94,7 +94,19 @@ export function validatePresetName(name: string, existing: Preset[], replacing?:
 }
 export function addPreset(list: Preset[], p: Preset): Preset[] { return [...list, p]; }
 export function deletePreset(list: Preset[], name: string): Preset[] { return list.filter((p) => p.name !== name); }
-export function setDefaultPreset(list: Preset[], name: string | null): Preset[] { return list.map((p) => ({ ...p, isDefault: p.name === name })); }
+
+/**
+ * Shuffle play for the ambient mixer: a random mix of two or three sounds for someone who does not know what to pick.
+ * Master and music volume are left alone; everything else is switched off.
+ */
+export function shuffleMix(s: MixerState, rng: () => number = Math.random): MixerState {
+  const ids = [...SOURCE_IDS];
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  const chosen = new Set(ids.slice(0, 2 + Math.floor(rng() * 2)));
+  const sources = {} as MixerState['sources'];
+  for (const id of SOURCE_IDS) sources[id] = chosen.has(id) ? { enabled: true, volume: Math.round((0.35 + rng() * 0.4) * 100) / 100 } : { enabled: false, volume: s.sources[id].volume };
+  return setRainLevel({ ...s, sources }, chosen.has('rain') ? 2 + Math.floor(rng() * 3) : 0);   // rain: Light to Heavy
+}
 
 export function normalizePresets(raw: unknown): Preset[] {
   if (!Array.isArray(raw)) return [];
@@ -105,8 +117,7 @@ export function normalizePresets(raw: unknown): Preset[] {
     const items: PresetItem[] = p.items
       .filter((i: PresetItem) => i && SOURCE_IDS.includes(i.soundType))
       .map((i: PresetItem) => ({ soundType: i.soundType, volume: clamp01(i.volume, 0.6), enabled: i.enabled === true, intensity: Number.isInteger(i.intensity) ? Math.min(5, Math.max(0, i.intensity)) : 0 }));
-    out.push({ name: p.name.trim(), isDefault: false, items });
+    out.push({ name: p.name.trim(), items });
   }
-  const d = (raw as Preset[]).find((p) => p?.isDefault && out.some((o) => o.name === p.name?.trim()));
-  return out.map((p) => ({ ...p, isDefault: !!d && p.name === d.name.trim() }));
+  return out;
 }

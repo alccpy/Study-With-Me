@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Card } from '../../components/ui';
 import { useProductivity } from './ProductivityProvider';
-import { canConfigure, displayMs, formatClock, progress, sessionLabel, MAX_MINUTES, MIN_MINUTES, type Mode, type SessionType } from './timerState';
+import { canConfigure, displayMs, formatClock, progress, sessionLabel, MAX_COUNT, MAX_MINUTES, MIN_COUNT, MIN_MINUTES, type Mode, type SessionType } from './timerState';
 import {
   PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, DESCRIPTION_MAX, TITLE_MAX, isOverdue, localDate, taskProgress, type Task, type TaskErrors, type TaskInput,
 } from './tasksState';
@@ -10,16 +10,17 @@ const MODES: { id: Mode; label: string }[] = [{ id: 'pomodoro', label: 'Pomodoro
 const TYPE_LABEL: Record<SessionType, string> = { focus: 'Focus', short_break: 'Short break', long_break: 'Long break', countdown: 'Countdown', stopwatch: 'Stopwatch' };
 const fmtDur = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
 
-function MinutesField({ label, value, disabled, onCommit }: { label: string; value: number; disabled: boolean; onCommit: (n: number) => void }) {
+function NumberField({ label, value, disabled, onCommit, min = MIN_MINUTES, max = MAX_MINUTES, unit = 'minutes' }:
+  { label: string; value: number; disabled: boolean; onCommit: (n: number) => void; min?: number; max?: number; unit?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? String(value);
-  const n = Number(shown), bad = draft !== null && !(Number.isInteger(n) && n >= MIN_MINUTES && n <= MAX_MINUTES);
+  const n = Number(shown), bad = draft !== null && !(shown.trim() !== '' && Number.isInteger(n) && n >= min && n <= max);
   return (
     <label className="num-field">{label}
-      <input type="number" inputMode="numeric" min={MIN_MINUTES} max={MAX_MINUTES} step={1} value={shown} disabled={disabled} aria-invalid={bad}
-        onChange={(e) => { setDraft(e.target.value); const v = Number(e.target.value); if (Number.isInteger(v) && v >= MIN_MINUTES && v <= MAX_MINUTES) onCommit(v); }}
+      <input type="number" inputMode="numeric" min={min} max={max} step={1} value={shown} disabled={disabled} aria-invalid={bad}
+        onChange={(e) => { setDraft(e.target.value); const v = Number(e.target.value); if (e.target.value.trim() !== '' && Number.isInteger(v) && v >= min && v <= max) onCommit(v); }}
         onBlur={() => setDraft(null)} />
-      {bad && <span className="error" role="alert">Enter {MIN_MINUTES} to {MAX_MINUTES} minutes.</span>}
+      {bad && <span className="error" role="alert">Enter {min} to {max} {unit}.</span>}
     </label>
   );
 }
@@ -33,24 +34,29 @@ function TimerCard() {
         {MODES.map((m) => <button key={m.id} role="tab" type="button" className="btn btn-secondary" aria-selected={t.mode === m.id} disabled={!idle} onClick={() => p.setMode(m.id)}>{m.label}</button>)}
       </div>
       <p className="session-type">{sessionLabel(t)}{t.status === 'PAUSED' ? ' (paused)' : t.status === 'COMPLETED' ? ' (finished)' : ''}</p>
-      <p className="clock" role="timer" aria-label="Time" data-testid="clock">{formatClock(displayMs(t, p.now))}</p>
+      <p className="clock" role="timer" aria-label="Time" data-testid="clock">{formatClock(displayMs(t, p.now), t.mode === 'stopwatch' ? 'floor' : 'ceil')}</p>
       {t.mode !== 'stopwatch' && <div className="bar" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><div style={{ width: `${pct}%` }} /></div>}
       <div className="timer-actions">
         {t.status === 'RUNNING'
           ? <Button onClick={p.pause}>Pause</Button>
           : <Button onClick={p.start} disabled={t.status === 'COMPLETED'}>{t.status === 'PAUSED' ? 'Resume' : 'Start'}</Button>}
+        {t.mode === 'stopwatch' && <Button variant="secondary" onClick={p.end} disabled={t.status !== 'RUNNING' && t.status !== 'PAUSED'}>End</Button>}
         <Button variant="secondary" onClick={p.reset} disabled={t.status === 'IDLE'}>Reset</Button>
       </div>
       {t.mode === 'pomodoro' && (
         <div className="settings-row">
-          <MinutesField label="Focus (min)" value={t.pomodoro.focusMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, focusMin: n })} />
-          <MinutesField label="Short break (min)" value={t.pomodoro.shortMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, shortMin: n })} />
-          <MinutesField label="Long break (min)" value={t.pomodoro.longMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, longMin: n })} />
+          <NumberField label="Focus (min)" value={t.pomodoro.focusMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, focusMin: n })} />
+          <NumberField label="Short break (min)" value={t.pomodoro.shortMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, shortMin: n })} />
+          <NumberField label="Long break (min)" value={t.pomodoro.longMin} disabled={!idle} onCommit={(n) => p.setPomodoro({ ...t.pomodoro, longMin: n })} />
+          <NumberField label="Sessions in total" value={t.pomodoro.sessions} disabled={!idle} min={MIN_COUNT} max={MAX_COUNT} unit="sessions" onCommit={(n) => p.setPomodoro({ ...t.pomodoro, sessions: n })} />
+          <NumberField label="Short break after every (sessions)" value={t.pomodoro.shortEvery} disabled={!idle} min={MIN_COUNT} max={MAX_COUNT} unit="sessions" onCommit={(n) => p.setPomodoro({ ...t.pomodoro, shortEvery: n })} />
+          <NumberField label="Long break after every (sessions)" value={t.pomodoro.longEvery} disabled={!idle} min={MIN_COUNT} max={MAX_COUNT} unit="sessions" onCommit={(n) => p.setPomodoro({ ...t.pomodoro, longEvery: n })} />
         </div>
       )}
-      {t.mode === 'countdown' && <div className="settings-row"><MinutesField label="Duration (min)" value={t.countdownMin} disabled={!idle} onCommit={p.setCountdown} /></div>}
+      {t.mode === 'countdown' && <div className="settings-row"><NumberField label="Duration (min)" value={t.countdownMin} disabled={!idle} onCommit={p.setCountdown} /></div>}
       {!idle && t.mode !== 'stopwatch' && <p className="muted small">Reset to change the durations.</p>}
-      {t.mode === 'pomodoro' && <p className="muted small">A long break follows every four focus sessions. Phases switch automatically.</p>}
+      {t.mode === 'pomodoro' && <p className="muted small">Phases switch automatically. When a short and a long break both apply, the long break is taken. The timer finishes after the last session.</p>}
+      {t.mode === 'stopwatch' && <p className="muted small">End records the time as a completed session. Reset discards it.</p>}
     </Card>
   );
 }

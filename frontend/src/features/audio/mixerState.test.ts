@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addPreset, applyPreset, defaultMixer, deletePreset, isAudible, normalizeMixer, normalizePresets, presetFromMixer, RAIN_LEVELS,
-  setDefaultPreset, setRainLevel, SOURCE_IDS, validatePresetName, volumeToGain, MAX_PRESETS, type Preset,
+  setRainLevel, shuffleMix, SOURCE_IDS, validatePresetName, volumeToGain, MAX_PRESETS, type Preset,
 } from './mixerState';
 import { embedSrc, parseEmbed } from './embeds';
 import { barSeconds, scheduleBar, trackSeconds, TRACKS } from './lofi';
@@ -67,11 +67,30 @@ describe('presets', () => {
     const many = Array.from({ length: MAX_PRESETS }, (_, i) => presetFromMixer('p' + i, mix()));
     expect(validatePresetName('new', many)).toBe('limit');
   });
-  it('only one default at a time; delete removes', () => {
-    let l = addPreset(addPreset([], presetFromMixer('A', mix())), presetFromMixer('B', mix()));
-    l = setDefaultPreset(setDefaultPreset(l, 'A'), 'B');
-    expect(l.filter((p) => p.isDefault).map((p) => p.name)).toEqual(['B']);
+  it('has no default preset; delete removes', () => {
+    const l = addPreset(addPreset([], presetFromMixer('A', mix())), presetFromMixer('B', mix()));
+    expect(l.some((p) => 'isDefault' in p)).toBe(false);
     expect(deletePreset(l, 'B').map((p) => p.name)).toEqual(['A']);
+  });
+  it('drops the old default flag from stored presets', () => {
+    const old = [{ name: 'A', isDefault: true, items: [] }];
+    const out = normalizePresets(old);
+    expect(out).toHaveLength(1); expect('isDefault' in out[0]).toBe(false);
+  });
+  it('shuffle picks two or three sounds, leaves master/music alone, and is repeatable with a seed', () => {
+    const seeded = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };   // mulberry32
+    const base = { ...defaultMixer(), master: 0.4, musicVolume: 0.9 };
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const m = shuffleMix(base, seeded(seed));
+      const on = SOURCE_IDS.filter((id) => isAudible(m, id));
+      expect(on.length).toBeGreaterThanOrEqual(2); expect(on.length).toBeLessThanOrEqual(3);
+      expect(m.master).toBe(0.4); expect(m.musicVolume).toBe(0.9);
+      for (const id of on) { expect(m.sources[id].volume).toBeGreaterThanOrEqual(0.35); expect(m.sources[id].volume).toBeLessThanOrEqual(0.75); seen.add(id); }
+      if (on.includes('rain')) expect(m.rainLevel).toBeGreaterThanOrEqual(2); else expect(m.rainLevel).toBe(0);
+      expect(JSON.stringify(shuffleMix(base, seeded(seed)))).toBe(JSON.stringify(m));
+    }
+    expect(seen.size).toBe(SOURCE_IDS.length);   // every sound can come up
   });
   it('ignores malformed stored presets', () => {
     const out = normalizePresets([{ name: 'ok', items: [{ soundType: 'rain', volume: 2, enabled: true, intensity: 9 }, { soundType: 'nope' }] }, { name: '', items: [] }, { items: [] }, 7, { name: 'ok', items: [] }]);

@@ -1,6 +1,6 @@
 import { createBuffers, createSource, TRIM, type Buffers, type SourceHandle } from './sources';
 import {
-  applyPreset, isAudible, normalizeMixer, setRainLevel, SOURCE_IDS, volumeToGain, type MixerState, type Preset, type SourceId,
+  applyPreset, isAudible, normalizeMixer, setRainLevel, shuffleMix, SOURCE_IDS, volumeToGain, type MixerState, type Preset, type SourceId,
 } from './mixerState';
 
 export interface EngineSnapshot { mixer: MixerState; running: boolean; needsGesture: boolean }
@@ -23,6 +23,7 @@ export class AudioEngine {
   private active = new Map<SourceId, { handle: SourceHandle; gain: GainNode }>();
   private listeners = new Set<() => void>();
   private mixer: MixerState;
+  private held = false;
   private snap: EngineSnapshot;
   private scratch = new Float32Array(2048);
 
@@ -78,9 +79,15 @@ export class AudioEngine {
     if (id === 'rain') next = setRainLevel(next, on ? (this.mixer.rainLevel || 2) : 0); // turning rain on picks a sensible level
     this.commit(next);
   }
+  /** A random two- or three-sound mix. */
+  shuffle(rng?: () => number) { void this.unlock(); this.commit(shuffleMix(this.mixer, rng)); }
+  /**
+   * Silences all ambient sound while something else (a YouTube or Spotify pop-up) has the floor.
+   * The user's mix is kept; release() brings the same sounds back.
+   */
+  hold() { this.held = true; this.syncSources(); }
+  release() { this.held = false; this.syncSources(); }
   setRain(level: number) { void this.unlock(); this.commit(setRainLevel(this.mixer, level)); }
-  /** Sets the starting mix before any audio context exists (no gesture needed). */
-  applyPresetSilently(p: Preset) { this.mixer = applyPreset(this.mixer, p); this.snap = this.makeSnap(); }
   applyPreset(p: Preset) { void this.unlock(); this.commit(applyPreset(this.mixer, p)); }
 
   /* ---------- internals ---------- */
@@ -98,7 +105,7 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     for (const id of SOURCE_IDS) {
-      const want = isAudible(this.mixer, id), cur = this.active.get(id);
+      const want = !this.held && isAudible(this.mixer, id), cur = this.active.get(id);
       if (want && !cur) {
         const handle = createSource(id, ctx, this.bufs, this.mixer.rainLevel);
         const gain = ctx.createGain(); gain.gain.value = 0;

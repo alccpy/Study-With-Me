@@ -9,7 +9,7 @@ const ERR: Record<Exclude<NameError, null>, string> = {
 };
 
 export default function SoundStudio() {
-  const { engine, snap, presets, savePreset, removePreset, makeDefault } = useAudio();
+  const { engine, snap, presets, savePreset, removePreset } = useAudio();
   const m = snap.mixer;
   const [name, setName] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -20,6 +20,10 @@ export default function SoundStudio() {
       {snap.needsGesture && <p className="banner" role="status">Sound is waiting for your first click or key press (browsers block audio until then).</p>}
       <div className="grid">
         <Card title="Mixer">
+          <div className="shuffle-row">
+            <Button variant="secondary" onClick={() => engine.shuffle()}>🔀 Shuffle mix</Button>
+            <span className="muted small">Not sure what to listen to? Shuffle picks a random mix of two or three sounds. Nothing plays until you choose.</span>
+          </div>
           <label className="slider-row">Master volume
             <input type="range" min={0} max={1} step={0.01} value={m.master} aria-label="Master volume" onChange={(e) => engine.setMaster(+e.target.value)} />
             <span className="muted">{Math.round(m.master * 100)}%</span>
@@ -54,9 +58,8 @@ export default function SoundStudio() {
             <ul className="presets">
               {presets.map((p) => (
                 <li key={p.name}>
-                  <span className="src-name">{p.name}{p.isDefault && <em> (startup mix)</em>}</span>
+                  <span className="src-name">{p.name}</span>
                   <Button variant="secondary" onClick={() => engine.applyPreset(p)}>Apply</Button>
-                  <Button variant="secondary" aria-pressed={p.isDefault} onClick={() => makeDefault(p.isDefault ? null : p.name)}>{p.isDefault ? 'Unset default' : 'Set default'}</Button>
                   <Button variant="secondary" aria-label={`Delete ${p.name}`} onClick={() => removePreset(p.name)}>Delete</Button>
                 </li>
               ))}

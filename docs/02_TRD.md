@@ -74,7 +74,7 @@ Authenticate WebSocket connections, validate room membership, throttle high-freq
 
 - Use timestamps to calculate remaining time rather than trusting browser intervals alone.
 
-- Default Pomodoro: 25-minute focus, 5-minute short break, 15-minute long break after four focus sessions; all values configurable.
+- Pomodoro settings, all chosen by the user: minutes per focus session, short-break minutes, long-break minutes, total number of sessions, sessions until a short break and sessions until a long break. Defaults: 25/5/15 minutes, 8 sessions, short break after every session, long break after every four (the long break wins when both apply). The timer finishes after the last session.
 
 ## 8. Typing Arena Requirements
 
