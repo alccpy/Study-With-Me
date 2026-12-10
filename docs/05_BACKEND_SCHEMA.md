@@ -1,0 +1,246 @@
+# Backend Schema Documentation
+
+*PostgreSQL entities, relationships, API routes and WebSocket event contracts.*
+
+| **Document control** | **Details** |
+| --- | --- |
+| Version | 1.0 (PRD aligned to product baseline v1.2) |
+| Product | Study Haven |
+| Status | Proposed — pre-development |
+| Primary platform | Desktop web browser |
+
+## 1. Backend Architecture
+
+Use a modular monolithic Spring Boot application for the initial release. Keep module boundaries clear so services can be extracted later only if scale or operational needs justify it.
+
+- Authentication and users; profiles and settings; friends; study rooms and membership; tasks; study sessions and shared timers; cat simulation; typing arena; quests and rewards; furniture and inventory; sound presets.
+
+## 2. Database Conventions
+
+- Use snake_case for table and column names.
+
+- Use UUID primary keys where appropriate.
+
+- Use foreign keys, unique constraints and check constraints.
+
+- Use TIMESTAMPTZ and store timestamps in UTC.
+
+- Use transactions for purchases and reward claims.
+
+- Use Flyway migrations; do not make undocumented production schema changes.
+
+## 3. Entity Catalogue
+
+| **Entity** | **Key fields (summary)** | **Purpose** |
+| --- | --- | --- |
+| users | id UUID PK; email VARCHAR(255) UNIQUE NOT NULL; password_hash VARCHAR(255) NOT NULL; account_status VARCHAR(30); email_verified BOOLEAN; created_at; updated_at. | Authentication account. |
+| user_profiles | user_id UUID PK/FK users; username VARCHAR(40) UNIQUE; display_name VARCHAR(60); avatar_id; level INTEGER; xp BIGINT; coins BIGINT; study_streak INTEGER; total_study_seconds BIGINT; timestamps. | Public profile and progression. |
+| user_settings | user_id UUID PK/FK; theme; master_volume REAL; music_volume REAL; sound_volume REAL; default timer durations; reduced_motion BOOLEAN; timezone VARCHAR(60); updated_at. | User preferences. |
+| friendships | id UUID PK; requester_id and addressee_id UUID FK users; status; created_at; updated_at. | Friend requests and relationship status. |
+| study_rooms | id UUID PK; owner_id UUID FK users; room_name; room_type; room_code UNIQUE; maximum_members; room_status; timestamps. | Room metadata. |
+| room_members | id UUID PK; room_id UUID FK; user_id UUID FK; role; joined_at; last_active_at. | Room participation and role. |
+| room_invitations | id UUID PK; room_id; inviter_id; invitee_id; invitation_code; status; expires_at; created_at. | Invitation lifecycle. |
+| room_messages | id UUID PK; room_id; sender_id; message TEXT; created_at. | Room chat history. |
+| tasks | id UUID PK; user_id UUID FK; room_id UUID nullable FK; title; description; priority; status; scope; due_at; assigned_to nullable; completed_at; timestamps. | Personal or shared tasks. |
+| study_sessions | id UUID PK; user_id UUID FK; room_id nullable FK; session_type; started_at; ended_at; duration_seconds; completed BOOLEAN; created_at. | Study history. |
+| shared_timer_sessions | id UUID PK; room_id UUID FK; host_id UUID FK; session_type; status; duration_seconds; started_at; paused_at; ends_at; created_at. | Authoritative shared timer state. |
+| cats | id UUID PK; owner_id UUID FK; room_id UUID FK; cat_name; breed; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
+| cat_interactions | id UUID PK; cat_id UUID FK; user_id UUID FK; interaction_type; started_at; ended_at; interaction_data JSONB. | Cat interaction history. |
+| cat_items | id UUID PK; cat_id UUID FK; item_type; quantity; updated_at. | Food, water and toy resources. |
+| typing_passages | id UUID PK; title; content TEXT; category; difficulty; language; active BOOLEAN; created_at. | Practice passage catalogue. |
+| typing_attempts | id UUID PK; user_id UUID FK; passage_id nullable FK; mode; difficulty; duration_seconds; raw_wpm NUMERIC(7,2); net_wpm NUMERIC(7,2); accuracy NUMERIC(5,2); cpm NUMERIC(10,2); correct_characters; incorrect_characters; consistency nullable; completed_at. | Typing results and history. |
+| typing_race_rooms | id UUID PK; room_id UUID FK; passage_id UUID FK; status; duration_seconds; started_at; ended_at. | Typing race session. |
+| typing_race_participants | id UUID PK; race_id UUID FK; user_id UUID FK; final_wpm; accuracy; final_rank; completed_at. | Race participant results. |
+| daily_quests | id UUID PK; title; description; quest_type; target_value; xp_reward; coin_reward; active BOOLEAN. | Quest definitions. |
+| user_daily_quests | id UUID PK; user_id UUID FK; quest_id UUID FK; progress; status; assigned_date DATE; completed_at. | Per-user daily quest assignment. |
+| achievements | id UUID PK; name; description; achievement_type; requirement_value; xp_reward; coin_reward. | Achievement definitions. |
+| user_achievements | id UUID PK; user_id UUID FK; achievement_id UUID FK; unlocked_at. | Unlocked achievements. |
+| reward_transactions | id UUID PK; user_id UUID FK; transaction_type; currency_type; amount BIGINT; reference_type; reference_id nullable; created_at. | Auditable currency ledger. |
+| furniture_items | id UUID PK; name; category; description; price BIGINT; asset_path; available BOOLEAN. | Furniture catalogue. |
+| user_inventory | id UUID PK; user_id UUID FK; furniture_id UUID FK; quantity; purchased_at. | Owned furniture. |
+| room_furniture | id UUID PK; room_id UUID FK; inventory_id UUID FK; position_x/y/z REAL; rotation_y REAL; scale_data JSONB; placed_at. | Placed room objects. |
+| sound_presets | id UUID PK; user_id UUID FK; preset_name; is_default BOOLEAN; created_at. | Saved audio mixes. |
+| sound_preset_items | id UUID PK; preset_id UUID FK; sound_type; volume REAL; enabled BOOLEAN; intensity INTEGER. | Individual preset sources. |
+
+## 4. Relationship Summary
+
+- users 1:1 user_profiles and user_settings.
+
+- users 1:N tasks, study_sessions, typing_attempts and owned cats.
+
+- users N:M study_rooms through room_members.
+
+- study_rooms 1:N room_messages, shared_timer_sessions and shared tasks.
+
+- cats 1:N cat_interactions and cat_items.
+
+- typing_passages 1:N typing_attempts and typing_race_rooms.
+
+- users N:M achievements through user_achievements.
+
+- users N:M furniture_items through user_inventory.
+
+- users N:M daily_quests through user_daily_quests.
+
+| **Schema decision to confirm  **The first schema is a logical baseline, not a final migration. Confirm whether each user has one cat or multiple cats, whether cats are room-owned or user-owned, and whether a cat can move between rooms before finalizing constraints. |
+| --- |
+
+## 5. API Structure
+
+Base path: /api/v1
+
+### Authentication
+
+- POST /auth/register
+
+- POST /auth/login
+
+- POST /auth/logout
+
+- POST /auth/refresh
+
+- POST /auth/forgot-password
+
+### Users
+
+- GET /users/me
+
+- PATCH /users/me
+
+- GET /users/me/statistics
+
+- GET /users/{userId}/profile
+
+### Friends
+
+- GET /friends
+
+- POST /friends/requests
+
+- PATCH /friends/requests/{requestId}
+
+- DELETE /friends/{friendId}
+
+### Rooms
+
+- POST /rooms
+
+- GET /rooms
+
+- GET /rooms/{roomId}
+
+- POST /rooms/{roomId}/join
+
+- POST /rooms/{roomId}/leave
+
+- POST /rooms/{roomId}/invitations
+
+### Tasks and sessions
+
+- GET /tasks
+
+- POST /tasks
+
+- PATCH /tasks/{taskId}
+
+- DELETE /tasks/{taskId}
+
+- POST /tasks/{taskId}/complete
+
+- POST /study-sessions
+
+- GET /study-sessions/history
+
+### Cat
+
+- GET /cats/{catId}
+
+- GET /cats/{catId}/status
+
+- POST /cats/{catId}/interactions
+
+- PATCH /cats/{catId}/items
+
+### Typing
+
+- GET /typing/passages
+
+- POST /typing/attempts
+
+- GET /typing/history
+
+- GET /typing/statistics
+
+### Quests and furniture
+
+- GET /quests/daily
+
+- POST /quests/{questId}/claim
+
+- GET /furniture
+
+- GET /inventory
+
+- POST /furniture/purchase
+
+### Settings
+
+- GET /settings
+
+- PATCH /settings
+
+## 6. WebSocket Contract
+
+Endpoint: /ws. Room topic pattern: /topic/rooms/{roomId}. Private user notifications: /user/queue/notifications.
+
+| **Event family** | **Event names** |
+| --- | --- |
+| Room | room.member.joined, room.member.left |
+| Player | player.position.updated, player.interaction |
+| Cat | cat.state.updated, cat.interaction.started, cat.interaction.ended |
+| Timer | timer.state.updated |
+| Task | task.updated |
+| Chat | chat.message |
+| Typing | typing.progress.updated, typing.race.completed |
+
+Each event should include an event ID, event type, room ID when applicable, sender ID, server timestamp and payload. Validate room membership and permissions before publishing or accepting events.
+
+## 7. Indexes and Constraints
+
+- Index users.email and user_profiles.username.
+
+- Index room_members.room_id and user_id.
+
+- Index tasks.user_id, room_id and status where query patterns justify it.
+
+- Index study_sessions.user_id and started_at.
+
+- Index typing_attempts.user_id and completed_at.
+
+- Index user_daily_quests.user_id and assigned_date.
+
+- Constrain cat need values to 0–100.
+
+- Prevent duplicate friendship pairs, race participants, quest assignments and reward claims.
+
+## 8. Transactions and Data Integrity
+
+- Purchases must atomically deduct currency and create inventory ownership.
+
+- Quest rewards must be idempotent and granted only once.
+
+- Room membership changes must enforce capacity and permissions.
+
+- Use database transactions for multi-table state changes.
+
+- Use server timestamps for competitive and shared-session records.
+
+## 9. Migration and Backup
+
+- Use Flyway versioned migrations.
+
+- Maintain development, staging and production database environments.
+
+- Back up production data and test restoration.
+
+- Avoid destructive migrations without a reviewed migration plan.

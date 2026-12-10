@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: study-haven-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_HOST
+        fromDatabase: { name: study-haven-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: study-haven-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: study-haven-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: study-haven-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: study-haven-db, property: password }
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false   # set to the Netlify site URL
+databases:
+  - name: study-haven-db
+    databaseName: studyhaven
+    plan: free
