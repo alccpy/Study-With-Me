@@ -240,7 +240,9 @@ Phase 10a design notes (the documents give no numbers; they are all in RewardRul
 
 - Server-authoritative. XP and coins are granted only from facts the server stored: a saved focus session (including time studied in a shared room), a completed personal task, a saved typing attempt, a claimed quest. The ledger (reward_transactions) holds one row per currency, and a unique index on (user, reference type, reference id, currency) makes every award happen once. Only things from the last 48 hours earn.
 
-- Focus time: 1 XP per full minute and 1 coin per 5 minutes studied, plus 10 XP and 5 coins for a finished session; stopping early keeps the time studied. At most 480 minutes a day earn. Personal tasks: 5 XP and 2 coins, up to 10 a day (shared room tasks earn nothing). Typing: a test of 20 seconds or more at 80% accuracy or better earns 5 XP and 1 coin plus 1 XP per 10 net WPM (up to 10), up to 10 a day.
+- Focus time: 1 XP per full minute and 1 coin per 2 minutes studied, plus 10 XP and 10 coins for a finished session; stopping early keeps the time studied. At most 480 minutes a day earn. Personal tasks: 5 XP and 5 coins, up to 10 a day (shared room tasks earn nothing). Typing: a test of 20 seconds or more at 80% accuracy or better earns 5 XP and 2 coins plus 1 XP per 10 net WPM (up to 10), up to 10 a day.
+
+- Coin rates were raised on request after 10d (migration V12 doubles the daily quest coin rewards; the other rates are in RewardRules.java).
 
 - Levels: total XP for level L is 50 x L x (L - 1): level 2 at 100, level 3 at 300, level 4 at 600.
 

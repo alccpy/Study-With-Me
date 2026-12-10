@@ -92,13 +92,13 @@ class RewardsIntegrationTest {
     @Test void aFinishedFocusSessionEarnsTimeAndABonus() throws Exception {
         assertEquals(0, xp(ta)); assertEquals(1, summary(ta).get("level").asInt());
         focus(ta, 1, 30, true).andExpect(status().is2xxSuccessful());
-        assertEquals(30 + 10, xp(ta)); assertEquals(30 / 5 + 5, coins(ta));
+        assertEquals(30 + 10, xp(ta)); assertEquals(30 / 2 + 10, coins(ta));
         assertEquals(0, xp(tb));                      // nobody else is affected
     }
 
     @Test void stoppingEarlyStillEarnsTheTimeStudiedButNoBonus() throws Exception {
         focus(ta, 1, 12, false).andExpect(status().is2xxSuccessful());
-        assertEquals(12, xp(ta)); assertEquals(2, coins(ta));
+        assertEquals(12, xp(ta)); assertEquals(6, coins(ta));
     }
 
     @Test void tooShortEarnsNothing() throws Exception {
@@ -145,7 +145,7 @@ class RewardsIntegrationTest {
         String id = newTask(ta, "Read");
         assertEquals(0, xp(ta));                       // creating earns nothing
         send(post("/api/v1/tasks/" + id + "/complete"), ta, null).andExpect(status().isOk());
-        assertEquals(5, xp(ta)); assertEquals(2, coins(ta));
+        assertEquals(5, xp(ta)); assertEquals(5, coins(ta));
         send(post("/api/v1/tasks/" + id + "/complete"), ta, null).andExpect(status().isOk());
         send(patch("/api/v1/tasks/" + id), ta, "{\"status\":\"todo\"}").andExpect(status().isOk());
         send(patch("/api/v1/tasks/" + id), ta, "{\"status\":\"done\"}").andExpect(status().isOk());
@@ -159,7 +159,7 @@ class RewardsIntegrationTest {
 
     @Test void typingNeedsEnoughTimeAndAccuracy() throws Exception {
         attempt(ta, UUID.randomUUID().toString(), 30, 190, 10).andExpect(status().is2xxSuccessful());     // 95% accurate, 60 net WPM
-        assertEquals(5 + 6, xp(ta)); assertEquals(1, coins(ta));
+        assertEquals(5 + 6, xp(ta)); assertEquals(2, coins(ta));
         attempt(ta, UUID.randomUUID().toString(), 30, 120, 80).andExpect(status().is2xxSuccessful());     // too many mistakes
         attempt(ta, UUID.randomUUID().toString(), 10, 60, 0).andExpect(status().is2xxSuccessful());       // too short
         assertEquals(11, xp(ta));
@@ -253,7 +253,7 @@ class RewardsIntegrationTest {
 
         long xpBefore = xpAll(ta), coinsBefore = coinsAll(ta);
         send(post("/api/v1/quests/" + focusId + "/claim"), ta, null).andExpect(status().isOk()).andExpect(jsonPath("$.quest.status").value("claimed"))
-            .andExpect(jsonPath("$.summary.xp").value(xpBefore + 30)).andExpect(jsonPath("$.summary.coins").value(coinsBefore + 10));
+            .andExpect(jsonPath("$.summary.xp").value(xpBefore + 30)).andExpect(jsonPath("$.summary.coins").value(coinsBefore + 20));
         send(post("/api/v1/quests/" + focusId + "/claim"), ta, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_CLAIMED"));
         assertEquals(xpBefore + 30, xpAll(ta));
         send(post("/api/v1/quests/" + roundId + "/claim"), tb, null).andExpect(status().isNotFound());           // somebody else's quest
@@ -301,7 +301,7 @@ class RewardsIntegrationTest {
         assertEquals(1.0, badge(all, "Getting Settled").get("progress").asDouble());         // 65 minutes is 1.0 hours of 5
         assertFalse(badge(all, "Deep Dive").get("unlocked").asBoolean());
         assertEquals(65.0, badge(all, "Deep Dive").get("progress").asDouble(), 1.0);
-        assertEquals(75 + 80, xpAll(ta)); assertEquals(18 + 20, coinsAll(ta));                       // the session, then the three badges
+        assertEquals(75 + 80, xpAll(ta)); assertEquals(42 + 20, coinsAll(ta));                       // the session, then the three badges
         badges(ta); badges(ta);
         assertEquals(75 + 80, xpAll(ta));                                                    // looking again pays nothing more
         assertEquals(6, jdbc.queryForObject("select count(*) from reward_transactions where user_id = ?::uuid and transaction_type = 'achievement'", Integer.class, ida));
