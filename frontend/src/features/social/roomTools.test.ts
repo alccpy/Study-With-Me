@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomEvent } from './liveRoom';
-import { applyChatEvent, applyTaskEvent, clockOffset, describeChange, formatClock, remainingMs, type ChatMessage, type RoomTask, type SharedTimer } from './roomTools';
+import { applyChatEvent, isPhaseChange, applyTaskEvent, clockOffset, describeChange, formatClock, remainingMs, type ChatMessage, type RoomTask, type SharedTimer } from './roomTools';
 import { DEFAULT_POMODORO } from '../productivity/timerState';
 
 const person = { id: 'u1', username: 'ann', displayName: 'Ann', avatarId: null, level: 1, studyStreak: 0 };
@@ -71,5 +71,19 @@ describe('chat events', () => {
     const l = Array.from({ length: 200 }, (_, i) => msg(String(i)));
     const n = applyChatEvent(l, ev('chat.message', { action: 'created', message: msg('new') }));
     expect(n).toHaveLength(200); expect(n[0].id).toBe('1'); expect(n[199].id).toBe('new');
+  });
+});
+
+describe('isPhaseChange (chime)', () => {
+  it('chimes when a phase ends or the run finishes', () => {
+    expect(isPhaseChange(timer({ status: 'running' }), timer({ status: 'running', phase: 'short', focusDone: 1 }))).toBe(true);
+    expect(isPhaseChange(timer({ status: 'running' }), timer({ status: 'completed' }))).toBe(true);
+  });
+  it('stays silent for start, pause, resume, reset and the first load', () => {
+    expect(isPhaseChange(timer(), timer({ status: 'running' }))).toBe(false);
+    expect(isPhaseChange(timer({ status: 'running' }), timer({ status: 'paused' }))).toBe(false);
+    expect(isPhaseChange(timer({ status: 'paused' }), timer({ status: 'running' }))).toBe(false);
+    expect(isPhaseChange(timer({ status: 'running' }), timer({ status: 'idle' }))).toBe(false);
+    expect(isPhaseChange(null, timer({ status: 'running' }))).toBe(false);
   });
 });

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useAudio } from '../audio/AudioProvider';
 import { useProductivity } from '../productivity/ProductivityProvider';
 import { isValidPomodoro, MAX_COUNT, MAX_MINUTES, MIN_COUNT, MIN_MINUTES, type PomodoroSettings } from '../productivity/timerState';
 import type { ConnState, RoomEvent } from './liveRoom';
 import {
-  applyChatEvent, applyTaskEvent, CHAT_MAX, clockOffset, completeRoomTask, createRoomTask, deleteMessage, deleteRoomTask, describeChange, explainTools, formatClock,
+  applyChatEvent, applyTaskEvent, CHAT_MAX, clockOffset, completeRoomTask, createRoomTask, deleteMessage, deleteRoomTask, describeChange, explainTools, formatClock, isPhaseChange,
   getMessages, getRoomTasks, getSharedTimer, NO_ONE, PHASE_TEXT, pauseSharedTimer, PRIORITIES, remainingMs, resetSharedTimer, resumeSharedTimer, ROOM_TASK_TITLE_MAX,
   sendMessage, startSharedTimer, STATUS_TEXT, updateRoomTask, type ChatMessage, type Priority, type RoomTask, type SharedTimer, type TaskStatus,
 } from './roomTools';
@@ -20,6 +21,7 @@ const FIELDS: { key: keyof PomodoroSettings; label: string; min: number; max: nu
 /** The shared timer, shared tasks and chat of one room. It listens to the room's live events and reloads everything when the connection comes back. */
 export default function RoomTools({ roomId, me, conn, bus }: { roomId: string; me: string; conn: ConnState; bus: EventBus }) {
   const { timer: personal } = useProductivity();
+  const { engine } = useAudio();
   const [room, setRoom] = useState<Room | null>(null);
   const [timer, setTimer] = useState<SharedTimer | null>(null);
   const [offset, setOffset] = useState(0);
@@ -33,9 +35,12 @@ export default function RoomTools({ roomId, me, conn, bus }: { roomId: string; m
 
   const takeTimer = useCallback((t: SharedTimer, announce: boolean) => {
     setOffset(clockOffset(t, Date.now()));
-    if (announce) { const m = describeChange(prev.current, t); if (m) setNote(m); }
+    if (announce) {
+      const m = describeChange(prev.current, t); if (m) setNote(m);
+      if (isPhaseChange(prev.current, t)) engine.playChime();
+    }
     prev.current = t; setTimer(t);
-  }, []);
+  }, [engine]);
 
   const load = useCallback(() => {
     void getRoom(roomId).then(setRoom).catch(() => {});

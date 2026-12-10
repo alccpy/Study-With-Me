@@ -67,6 +67,10 @@ export function describeChange(prev: SharedTimer | null, next: SharedTimer): str
   return `${PHASE_TEXT[next.phase]} time.`;
 }
 
+/** True when a running timer moved on by itself to the next phase or finished: the moment for a chime (not for pause, resume, start or reset). */
+export const isPhaseChange = (prev: SharedTimer | null, next: SharedTimer) =>
+  !!prev && prev.status === 'running' && ((next.status === 'running' && (next.phase !== prev.phase || next.focusDone !== prev.focusDone)) || next.status === 'completed');
+
 /** Applies one event to the room's task list. Pure. */
 export function applyTaskEvent(list: readonly RoomTask[], e: RoomEvent): RoomTask[] {
   if (e.type !== 'task.updated') return [...list];
