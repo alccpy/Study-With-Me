@@ -2,6 +2,8 @@ services:
   - type: web
     name: study-haven-api
     runtime: docker
+    plan: free
+    region: singapore
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     healthCheckPath: /actuator/health
@@ -30,5 +32,7 @@ services:
         value: log    # placeholder: emails only reach the server log until a provider is added
 databases:
   - name: study-haven-db
-    databaseName: studyhaven
+    databaseName: study_haven_db
+    user: study_haven_db_user
+    region: singapore
     plan: free
