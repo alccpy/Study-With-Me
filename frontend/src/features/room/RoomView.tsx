@@ -8,6 +8,7 @@ import type { Needs } from '../cat/catSim';
 import { useProductivity } from '../productivity/ProductivityProvider';
 import { activityStatus, applyEvent, LiveRoom, type ConnState, type LivePlayer, type RoomEvent } from '../social/liveRoom';
 import RoomTools from '../social/RoomTools';
+import { getLayout } from '../furniture/furnitureApi';
 import { flushCat, loadCat, MAX_CAT_NAME, validateCatName } from '../cat/storage';
 import { MOODS, type Mood } from './moods';
 import { RoomEngine, type CameraMode, type CatInfo } from './RoomEngine';
@@ -105,6 +106,17 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   }, [players, engineUp]);
 
   useEffect(() => { engine.current?.setReducedMotion(reducedMotion); }, [reducedMotion, ok]);
+
+  // Furniture: your own room's layout, or the shared room's (the host's). Loaded once the room is up, and again whenever the host changes it.
+  useEffect(() => {
+    if (!engineUp || !uid) return;
+    let alive = true;
+    const load = () => { void getLayout(roomId ? { kind: 'room', roomId } : { kind: 'personal' }).then((l) => { if (alive) engine.current?.setFurniture(l); }).catch(() => { /* the room still works without furniture */ }); };
+    load();
+    const hear = (e: RoomEvent) => { if (e.type === 'furniture.updated') load(); };
+    bus.current.add(hear);
+    return () => { alive = false; bus.current.delete(hear); };
+  }, [engineUp, roomId, uid]);
 
   if (!ok) return <div className="stage" role="alert">3D graphics (WebGL) are not available in this browser.</div>;
 

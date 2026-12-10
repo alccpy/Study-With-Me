@@ -188,3 +188,24 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .badge-card.locked { opacity: 0.6; filter: grayscale(0.7); }
 .badge-card progress { width: 100%; }
 .badge-glyph { font-size: 1.6rem; }
+
+/* ---- Phase 10c: furniture shop, inventory and room editor ---- */
+.furn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.furn-card { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.furn-pic { width: 80px; height: 80px; object-fit: contain; }
+.furn-pic.glyph { display: grid; place-items: center; font-size: 40px; }
+.furn-editor { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; margin-top: 12px; }
+@media (max-width: 800px) { .furn-editor { grid-template-columns: 1fr; } }
+.furn-plan { width: 100%; max-height: 60vh; background: var(--surface-2, #f1e8dc); border-radius: 12px; touch-action: none; user-select: none; }
+.plan-floor { fill: #f7efe3; stroke: #8a6a4a; stroke-width: 0.06; }
+.plan-fixed { fill: #b9b0a5; stroke: #8f867b; stroke-width: 0.02; }
+.plan-label { font-size: 0.28px; fill: #8a6a4a; }
+.plan-item rect { fill: #d9a37a; stroke: #8a5b45; stroke-width: 0.03; cursor: grab; }
+.plan-item.walk rect { fill: #e5c7c7; fill-opacity: 0.85; }
+.plan-item.sel rect { stroke: #1d4f91; stroke-width: 0.07; }
+.plan-item.bad rect { fill: #e07070; }
+.plan-item:focus-visible rect { stroke: #1d4f91; stroke-width: 0.08; }
+.plan-text { font-size: 0.24px; fill: #3b2c22; pointer-events: none; }
+.furn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.furn-list { display: grid; gap: 6px; }
+.furn-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

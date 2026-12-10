@@ -29,8 +29,10 @@ public class RoomService {
     private final Clock clock;
     private final SlidingWindowLimiter codeTries;
     private final RoomBroadcaster live;
+    private final com.studyhaven.furniture.FurnitureService furniture;
 
-    public RoomService(JdbcTemplate jdbc, PersonLookup people, FriendService friends, Clock clock, RoomBroadcaster live) {
+    public RoomService(JdbcTemplate jdbc, PersonLookup people, FriendService friends, Clock clock, RoomBroadcaster live, com.studyhaven.furniture.FurnitureService furniture) {
+        this.furniture = furniture;
         this.live = live; this.jdbc = jdbc; this.people = people; this.friends = friends; this.clock = clock;
         this.codeTries = new SlidingWindowLimiter(10, Duration.ofMinutes(10), clock);
     }
@@ -146,6 +148,7 @@ public class RoomService {
         jdbc.update("DELETE FROM room_members WHERE room_id = ? AND user_id = ?", id, me);
         jdbc.update("UPDATE tasks SET assigned_to = NULL WHERE room_id = ? AND assigned_to = ?", id, me);   // their assignments go back to "nobody"
         live.memberLeft(id, me);
+        furniture.clearHostFurniture(id, me);   // what the leaver placed goes back to their inventory
         if (count("SELECT count(*) FROM room_members WHERE room_id = ?", id) == 0) {
             jdbc.update("UPDATE study_rooms SET room_status = 'closed', updated_at = now() WHERE id = ?", id);
             jdbc.update("UPDATE room_invitations SET status = 'declined' WHERE room_id = ? AND status = 'pending'", id);

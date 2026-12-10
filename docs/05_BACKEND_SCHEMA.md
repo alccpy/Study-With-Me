@@ -250,11 +250,21 @@ Phase 10a design notes (the documents give no numbers; they are all in RewardRul
 
 - Table deviations: reward_transactions has one row per currency and transaction_type is one of focus, task, typing, quest, achievement; user_daily_quests.status is active, completed or claimed.
 
-- GET /furniture
+- GET /furniture (built in 10c: the shop catalogue, each item with an `owned` flag, its price, category, `assetPath` (the key of the model the client builds in code), footprint `width`/`depth` and `walkable`)
 
-- GET /inventory
+- GET /inventory (built in 10c: what you own, and whether and where each item is placed)
 
-- POST /furniture/purchase
+- POST /furniture/purchase (built in 10c: body {furnitureId}; takes the price in coins and adds the item, in one transaction that locks your profile row so two purchases cannot spend the same coins; 409 ALREADY_OWNED, 409 NOT_ENOUGH_COINS, 404 if the item is unknown or off sale; the spend is a ledger row of type purchase)
+
+Phase 10c design notes (additions beyond the documents are marked):
+
+- Own one of each, no selling (user_inventory is unique on user and item, quantity is always 1). Purchases are final.
+- Layouts (added, approved): your personal room is GET /users/me/room/furniture, PUT /users/me/room/furniture/{inventoryId} with {x, z, rotationY} (place or move), DELETE the same path (back to inventory). A shared room you host uses the same three calls under /rooms/{roomId}/furniture; GET needs membership, PUT and DELETE need the host (403 otherwise). An item is in one place at a time: placing it elsewhere moves it. Everyone in a shared room sees the host's furniture.
+- Rules the server checks: only quarter turns are accepted (anything else is 400); the item's footprint (width and depth swap on an odd quarter turn) must be fully inside the 10 x 8 room (400); solid items may not overlap other solid items in the same room (409 OVERLAP, touching edges is fine); rugs and the cat bed (`walkable`) may overlap anything. The server does not know the room's fixed furniture (desk, shelf, lamp, cat tree, plant, bowls), so the room editor keeps items off them; a client that skips that only gets items that stand on top of the fixed furniture, nothing else.
+- Placed solid items block you and the cat. If one lands on you or the cat, you are moved to the nearest free spot.
+- When the host leaves a shared room, what they placed there goes back to their inventory (room_furniture rows are removed and clients get a `reset` event). Hosting passes to the longest-standing member, who starts with an empty room.
+- Table additions: furniture_items has `width`, `depth` and `walkable`; room_furniture has `owner_id` and a nullable `room_id` (null means the owner's personal room); reward_transactions.transaction_type also allows purchase (amount is the price, currency coins).
+- Not in this phase: cat items (food, water, toys), POST /cats/{id}/interactions, PATCH /cats/{id}/items and the interaction history (planned as 10d).
 
 ### Settings
 
@@ -274,6 +284,7 @@ Endpoint: /ws. Room topic pattern: /topic/rooms/{roomId}. Private user notificat
 | Player | player.position.updated, player.interaction (not built), player.entered, player.left, player.status.updated (the last three added in 9b) |
 | Cat | cat.state.updated (9d; payload {variantId, name, x, z, heading, state}, never the cat's needs), cat.interaction.started (9d; payload {kind: pet, ownerId, byId}), cat.interaction.ended (not built: the owner's own cat state shows when the petting is over) |
 | Timer | timer.state.updated (9c; payload is the full timer view) |
+| Furniture | furniture.updated (10c, added; shared rooms only; payload {action: placed or removed, item} or {action: reset}; clients reload the layout) |
 | Task | task.updated (9c; payload {action: created, updated or deleted, task}) |
 | Chat | chat.message (9c; payload {action: created, message} or {action: deleted, id}) |
 | Typing | typing.progress.updated, typing.race.completed |

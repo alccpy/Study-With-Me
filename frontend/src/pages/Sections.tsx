@@ -9,15 +9,6 @@ import { QuestCard } from '../features/rewards/Rewards';
 import { useRewards } from '../features/rewards/RewardsProvider';
 const RoomView = lazy(() => import('../features/room/RoomView'));
 
-function Planned({ title, phase, children }: { title: string; phase: string; children?: React.ReactNode }) {
-  return (
-    <>
-      <h1>{title}</h1>
-      <Card><p>Planned for {phase}.</p>{children}</Card>
-    </>
-  );
-}
-
 export function Home() {
   const { daily, claim } = useRewards();
   return (
@@ -63,7 +54,7 @@ export { default as TypingArena } from '../features/typing/TypingArena';
 export { default as SoundStudio } from '../features/audio/SoundStudio';
 export { default as Friends } from '../features/social/Friends';
 export { default as Rewards } from '../features/rewards/Rewards';
-export const Customization = () => <Planned title="Customization" phase="Phase 10" />;
+export { default as Customization } from '../features/furniture/Customization';
 
 export function Profile() {
   const { session } = useAuth();

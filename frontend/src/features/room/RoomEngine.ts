@@ -7,7 +7,10 @@ import { createCatModel } from '../cat/catModel';
 import { createCatWorld } from '../cat/world';
 import { saveCat, type StoredCat } from '../cat/storage';
 import { CAT_START } from './layout';
-import { moveWithCollision, nearestInteractable } from './spatial';
+import { moveWithCollision, nearestInteractable, type Box } from './spatial';
+import { buildFurniture, disposeGroup } from '../furniture/furnitureModels';
+import { nearestFree, solidBoxes, type PlacedLike } from '../furniture/furnitureLayout';
+import type { PlacedItem } from '../furniture/furnitureApi';
 
 export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number; name: string; /** name of another person's cat close enough to pet */ nearOther: string | null }
 export interface RoomCallbacks {
@@ -75,6 +78,8 @@ export class RoomEngine {
   private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private nextCatInfo = 0;
   private nextSave = 0;
+  private colliders: Box[] = COLLIDERS;                       // the room's own furniture plus whatever has been placed
+  private furnitureGroup = new THREE.Group();
   private debugCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private cb: RoomCallbacks, stored: StoredCat, private uid: string) {
@@ -83,6 +88,7 @@ export class RoomEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.buildRoom();
+    this.scene.add(this.furnitureGroup);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.lampLight, this.player.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -112,6 +118,23 @@ export class RoomEngine {
   }
 
   /* ---------- public API ---------- */
+  /** Shows these placed items (replacing any shown before). Solid ones block you and the cat; rugs and the cat bed do not. */
+  setFurniture(list: PlacedItem[]) {
+    for (const c of [...this.furnitureGroup.children]) { this.furnitureGroup.remove(c); disposeGroup(c); }
+    for (const it of list) {
+      const m = buildFurniture(it.assetPath, it);
+      m.position.set(it.x, 0, it.z); m.rotation.y = it.rotationY;
+      this.furnitureGroup.add(m);
+    }
+    const placed = solidBoxes(list as PlacedLike[]);
+    this.colliders = [...COLLIDERS, ...placed];
+    this.sim.world.colliders = this.colliders;
+    // if a placed item now stands where you or the cat are, step out of it (only placed items are checked: you may be sitting at the desk, the cat on its tree)
+    this.pos = nearestFree(this.pos, placed, PLAYER_RADIUS);
+    this.player.group.position.set(this.pos.x, 0, this.pos.z);
+    const c = nearestFree({ x: this.sim.pos.x, z: this.sim.pos.z }, placed, 0.2);
+    if (c.x !== this.sim.pos.x || c.z !== this.sim.pos.z) { this.sim.pos = { x: c.x, y: this.sim.pos.y, z: c.z }; }
+  }
   setMood(m: Mood) {
     const p = MOODS[m];
     this.scene.background = new THREE.Color(p.sky);
@@ -407,7 +430,7 @@ export class RoomEngine {
       const dz = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
       if (dx || dz) {
         const l = Math.hypot(dx, dz), sp = 3.2 * dt;
-        this.pos = moveWithCollision(this.pos, (dx / l) * sp, (dz / l) * sp, PLAYER_RADIUS, COLLIDERS, BOUNDS);
+        this.pos = moveWithCollision(this.pos, (dx / l) * sp, (dz / l) * sp, PLAYER_RADIUS, this.colliders, BOUNDS);
         this.facing = Math.atan2(dx, dz);
         moving = true;
         if (this.state !== 'interacting') this.state = 'walking';
