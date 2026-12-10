@@ -44,7 +44,7 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | tasks | id UUID PK; user_id UUID FK; room_id UUID nullable FK; title; description; priority; status; scope; due_date DATE plus optional due_time TIME (a wall-clock time on that day in the user's own time zone; needs a due_date); assigned_to nullable (added with shared tasks); completed_at; timestamps. Priority low/medium/high/urgent; status todo/in_progress/done; at most 500 tasks per user. room_id and scope 'room' arrive with shared tasks (Phase 9). | Personal or shared tasks. |
 | study_sessions | id UUID PK; user_id UUID FK; room_id nullable FK; session_type; started_at; ended_at; duration_seconds; completed BOOLEAN; created_at. UNIQUE (user_id, started_at, session_type, ended_at) so a retried upload is ignored. Every focus session adds the time studied to total study time, including one stopped early (completed = false); breaks and the stopwatch do not. | Study history. |
 | shared_timer_sessions | id UUID PK; room_id UUID FK; host_id UUID FK; session_type; status; duration_seconds; started_at; paused_at; ends_at; created_at. | Authoritative shared timer state. |
-| cats | id UUID PK; owner_id UUID FK users, UNIQUE (one cat per user); variant_id SMALLINT FK cat_variants; cat_name; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
+| cats (built, V5) | id UUID PK; owner_id UUID FK users, UNIQUE (one cat per user); variant_id SMALLINT FK cat_variants; cat_name; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
 | cat_interactions | id UUID PK; cat_id UUID FK; user_id UUID FK; interaction_type; started_at; ended_at; interaction_data JSONB. | Cat interaction history. |
 | cat_variants | id SMALLINT PK; code VARCHAR UNIQUE; breed; color; display_name; asset_path nullable; available BOOLEAN; UNIQUE (breed, color). | Catalogue of 90 selectable cat breed/colour variants. |
 | cat_items | id UUID PK; cat_id UUID FK; item_type; quantity; updated_at. | Food, water and toy resources. |
@@ -60,7 +60,7 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | furniture_items | id UUID PK; name; category; description; price BIGINT; asset_path; available BOOLEAN. | Furniture catalogue. |
 | user_inventory | id UUID PK; user_id UUID FK; furniture_id UUID FK; quantity; purchased_at. | Owned furniture. |
 | room_furniture | id UUID PK; room_id UUID FK; inventory_id UUID FK; position_x/y/z REAL; rotation_y REAL; scale_data JSONB; placed_at. | Placed room objects. |
-| sound_presets | id UUID PK; user_id UUID FK; preset_name; created_at. | Saved audio mixes. |
+| sound_presets | id UUID PK; user_id UUID FK; preset_name (UNIQUE per user, ignoring case); created_at. | Saved audio mixes. |
 | sound_preset_items | id UUID PK; preset_id UUID FK; sound_type; volume REAL; enabled BOOLEAN; intensity INTEGER. | Individual preset sources. |
 
 ## 4. Relationship Summary
@@ -164,13 +164,25 @@ Base path: /api/v1
 
 ### Cat
 
-- GET /cats/{catId}
+- GET /cats/me (added, approved: the signed-in user's cat; 404 until one is saved)
 
-- GET /cats/{catId}/status
+- PUT /cats/me (added, approved: chooses the variant and name and saves the cat's needs and position; creates the cat on the first call, so there is no adopt flow)
 
-- POST /cats/{catId}/interactions
+- GET /cats/{catId} (built: owner only; another user's cat is 404 until friends and rooms exist in Phase 9)
 
-- PATCH /cats/{catId}/items
+- GET /cats/{catId}/status (built: owner only)
+
+- POST /cats/{catId}/interactions (not built: waits for the Phase 10 gameplay rules)
+
+- PATCH /cats/{catId}/items (not built: waits for the Phase 10 gameplay rules)
+
+### Sound presets (added, approved: the schema had the tables but no endpoints)
+
+- GET /sound-presets
+
+- POST /sound-presets (name up to 40 characters, unique per user ignoring case; 1 to 8 sounds from the mixer list; volume 0 to 1; intensity 0 to 5; at most 20 presets; an optional client id makes a retry safe)
+
+- DELETE /sound-presets/{presetId}
 
 ### Typing
 

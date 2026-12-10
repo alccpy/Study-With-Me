@@ -52,3 +52,9 @@ export const fetchSettings = () => api<ServerSettings>('/settings');
 export const patchSettings = (p: Partial<ServerSettings>) => api<ServerSettings>('/settings', { method: 'PATCH', body: p });
 export const pomodoroFromSettings = (s: ServerSettings): PomodoroSettings => ({ focusMin: s.timerFocusMin, shortMin: s.timerShortMin, longMin: s.timerLongMin, sessions: s.timerSessions, shortEvery: s.timerShortEvery, longEvery: s.timerLongEvery });
 export const settingsFromPomodoro = (p: PomodoroSettings): Partial<ServerSettings> => ({ timerFocusMin: p.focusMin, timerShortMin: p.shortMin, timerLongMin: p.longMin, timerSessions: p.sessions, timerShortEvery: p.shortEvery, timerLongEvery: p.longEvery });
+
+// ---- sound presets ----
+export interface PresetDto { id: string; name: string; items: { soundType: string; volume: number; enabled: boolean; intensity: number }[]; createdAt: string }
+export const fetchPresets = () => api<PresetDto[]>('/sound-presets');
+export const createPresetRemote = (p: { id: string; name: string; items: PresetDto['items'] }) => api<PresetDto>('/sound-presets', { method: 'POST', body: p });
+export const deletePresetRemote = (id: string) => api(`/sound-presets/${id}`, { method: 'DELETE' });

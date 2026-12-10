@@ -1,4 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useAuth } from '../../app/AuthContext';
+import { ApiError } from '../../services/http';
+import { createPresetRemote, deletePresetRemote, fetchPresets } from '../../services/dataApi';
+import { newUuid } from '../../services/uuid';
+import { cachePresets, fromDto, loadCachedPresets, mergeServer, presetsImportedKey, toBody } from './presetSync';
 import { AudioEngine } from './audioEngine';
 import { LofiPlayer } from './lofiPlayer';
 import {
@@ -29,10 +34,47 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   // every visit starts silent: volumes are remembered, but no sound is switched on
   const engine = useMemo(() => new AudioEngine(silenced(normalizeMixer(initial.mixer))), [initial]);
   const lofi = useMemo(() => new LofiPlayer(engine), [engine]);
-  const [presets, setPresets] = useState<Preset[]>(initial.presets);
+  const { session } = useAuth();
+  const uid = session?.id ?? null;
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const removed = useRef(new Set<string>());   // removed while still uploading: deleted from the account once the upload lands
   const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
 
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ mixer: normalizeMixer(snap.mixer), presets })); } catch { /* storage full or blocked */ } }, [snap.mixer, presets]);
+  useEffect(() => {
+    // Presets from before accounts stay in this key until they are imported into an account (see the effect below).
+    try { const legacy = load().presets; localStorage.setItem(KEY, JSON.stringify({ mixer: normalizeMixer(snap.mixer), ...(legacy.length ? { presets: legacy } : {}) })); } catch { /* storage full or blocked */ }
+  }, [snap.mixer]);
+
+  // Presets belong to the account. Show the local copy at once, then take the account's list.
+  useEffect(() => {
+    setPresets([]);
+    if (!uid) return;
+    let alive = true;
+    const cached = loadCachedPresets(uid);
+    setPresets(cached);
+    void (async () => {
+      try {
+        // Presets saved in this browser before accounts existed are uploaded once, to the first account that signs in.
+        const legacy = load().presets;   // read now, not at start-up: a second account on this browser must not get the first one's presets
+        if (!localStorage.getItem(presetsImportedKey(uid)) && legacy.length) {
+          for (const p of legacy) {
+            try { await createPresetRemote(toBody({ ...p, id: newUuid() })); }
+            catch (e) { if (!(e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429)) throw e; }
+          }
+        }
+        if (!localStorage.getItem(presetsImportedKey(uid))) {
+          localStorage.setItem(presetsImportedKey(uid), '1');
+          const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+          if (raw && typeof raw === 'object' && 'presets' in raw) { delete (raw as { presets?: unknown }).presets; localStorage.setItem(KEY, JSON.stringify(raw)); }
+        }
+        const { merged, toUpload } = mergeServer((await fetchPresets()).map(fromDto), cached);
+        for (const p of toUpload) { try { await createPresetRemote(toBody(p)); } catch { /* 409: the account already has it */ } }
+        const final = merged.map((p) => ({ ...p, pending: undefined }));
+        if (alive) { setPresets(final); cachePresets(uid, final); }
+      } catch { /* offline or signed out: the cached list stays */ }
+    })();
+    return () => { alive = false; };
+  }, [uid]);
 
   // Browsers only allow audio after a user gesture: unlock on the first one.
   useEffect(() => {
@@ -46,10 +88,23 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const savePreset = useCallback((name: string) => {
     const err = validatePresetName(name, presets);
     if (err) return err;
-    setPresets((l) => addPreset(l, presetFromMixer(name, engine.getSnapshot().mixer)));
+    if (!uid) return null;
+    const p = { ...presetFromMixer(name, engine.getSnapshot().mixer), id: newUuid() };
+    const update = (fn: (l: Preset[]) => Preset[]) => setPresets((l) => { const n = fn(l); cachePresets(uid, n); return n; });
+    update((l) => addPreset(l, { ...p, pending: true }));
+    createPresetRemote(toBody(p)).then(
+      () => { if (removed.current.delete(p.id)) void deletePresetRemote(p.id).catch(() => undefined); else update((l) => l.map((x) => (x.id === p.id ? { ...x, pending: undefined } : x))); },
+      (e) => { if (e instanceof ApiError && (e.status === 409 || e.status === 400)) update((l) => l.filter((x) => x.id !== p.id)); /* otherwise it stays pending and is uploaded at the next load */ },
+    );
     return null;
-  }, [presets, engine]);
-  const removePreset = useCallback((name: string) => setPresets((l) => deletePreset(l, name)), []);
+  }, [presets, engine, uid]);
+  const removePreset = useCallback((name: string) => {
+    if (!uid) return;
+    const gone = presets.find((p) => p.name === name);
+    setPresets((l) => { const n = deletePreset(l, name); cachePresets(uid, n); return n; });
+    if (gone?.id && gone.pending) removed.current.add(gone.id);
+    if (gone?.id && !gone.pending) void deletePresetRemote(gone.id).catch(() => { /* it comes back at the next load if the server could not be reached */ });
+  }, [presets, uid]);
   const holding = useRef(false), lofiWasPlaying = useRef(false);
   const holdMedia = useCallback(() => {
     if (holding.current) return;

@@ -5,11 +5,11 @@ import { createPlayer, type PlayerState } from './player';
 import { CatSim, type CatState, type Needs } from '../cat/catSim';
 import { createCatModel } from '../cat/catModel';
 import { createCatWorld } from '../cat/world';
-import { loadCat, saveCat } from '../cat/storage';
+import { saveCat, type StoredCat } from '../cat/storage';
 import { CAT_START } from './layout';
 import { moveWithCollision, nearestInteractable } from './spatial';
 
-export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number }
+export interface CatInfo { state: CatState; needs: Needs; food: number; water: number; nearCat: boolean; wandOn: boolean; variantId: number; name: string }
 export interface RoomCallbacks {
   onNearby: (i: RoomInteractable | null) => void;
   onMessage: (m: string) => void;
@@ -46,6 +46,7 @@ export class RoomEngine {
   readonly sim: CatSim;
   private catModel: ReturnType<typeof createCatModel>;
   private variantId: number;
+  private catName: string;
   private wandOn = false;
   private wandPointer = { x: 0, z: 0, at: -99 };
   private wandBall!: THREE.Mesh;
@@ -58,7 +59,7 @@ export class RoomEngine {
   private nextSave = 0;
   private debugCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
-  constructor(private canvas: HTMLCanvasElement, private cb: RoomCallbacks) {
+  constructor(private canvas: HTMLCanvasElement, private cb: RoomCallbacks, stored: StoredCat, private uid: string) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -70,8 +71,8 @@ export class RoomEngine {
     Object.assign(this.sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
     this.setMood('afternoon');
     // --- cat ---
-    const stored = loadCat();
     this.variantId = stored.variantId;
+    this.catName = stored.name;
     this.sim = new CatSim(createCatWorld());
     this.sim.pos = { x: CAT_START.x, y: 0, z: CAT_START.z };
     if (stored.snapshot) this.sim.restore(stored.snapshot);
@@ -110,12 +111,13 @@ export class RoomEngine {
     if (id === this.variantId) return;
     this.scene.remove(this.catModel.group); this.catModel.dispose();
     this.variantId = id; this.catModel = createCatModel(id); this.scene.add(this.catModel.group);
-    this.persist(); this.emitCat(true);
+    this.persist(true); this.emitCat(true);
   }
+  setCatName(name: string) { this.catName = name.trim(); this.persist(true); this.emitCat(true); }
   /** Dev-only hook used by browser tests. */
   debugSetCamera(pos: [number, number, number] | null, look?: [number, number, number]) { this.debugCam = pos ? { pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...(look ?? [0, 0.5, 0])) } : null; }
   private catNear() { return Math.hypot(this.pos.x - this.sim.pos.x, this.pos.z - this.sim.pos.z) < 2.6; }
-  private persist() { saveCat({ variantId: this.variantId, snapshot: this.sim.snapshot() }); }
+  private persist(immediate = false) { saveCat(this.uid, { variantId: this.variantId, name: this.catName, snapshot: this.sim.snapshot() }, immediate); }
   private onPointer = (e: PointerEvent) => {
     const r = this.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
@@ -129,7 +131,7 @@ export class RoomEngine {
     if (!force && t < this.nextCatInfo) return;
     this.nextCatInfo = t + 0.25;
     const w = this.sim.world;
-    this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId });
+    this.cb.onCat({ state: this.sim.state, needs: { ...this.sim.needs }, food: w.food.amount, water: w.water.amount, nearCat: this.catNear(), wandOn: this.wandOn, variantId: this.variantId, name: this.catName });
   }
   setReducedMotion(v: boolean) { this.reduced = v; }
   interact() { if (this.nearby) this.perform(this.nearby.id); }

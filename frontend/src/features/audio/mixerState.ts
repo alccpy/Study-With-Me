@@ -23,7 +23,8 @@ export interface MixerState {
 }
 /** Mirrors the sound_presets / sound_preset_items tables in the backend schema. */
 export interface PresetItem { soundType: SourceId; volume: number; enabled: boolean; intensity: number }
-export interface Preset { name: string; items: PresetItem[] }
+/** id is the account's preset id; pending means it has not reached the server yet. */
+export interface Preset { id?: string; name: string; items: PresetItem[]; pending?: boolean }
 
 export const MAX_PRESETS = 20;
 export const clamp01 = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
@@ -124,7 +125,7 @@ export function normalizePresets(raw: unknown): Preset[] {
     const items: PresetItem[] = p.items
       .filter((i: PresetItem) => i && SOURCE_IDS.includes(i.soundType))
       .map((i: PresetItem) => ({ soundType: i.soundType, volume: clamp01(i.volume, 0.6), enabled: i.enabled === true, intensity: Number.isInteger(i.intensity) ? Math.min(5, Math.max(0, i.intensity)) : 0 }));
-    out.push({ name: p.name.trim(), items });
+    out.push({ ...(typeof p.id === 'string' ? { id: p.id } : {}), name: p.name.trim(), items, ...(p.pending === true ? { pending: true } : {}) });
   }
   return out;
 }

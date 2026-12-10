@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../app/AuthContext';
 import { useSettings } from '../../app/SettingsContext';
 import { useAudio } from '../audio/AudioProvider';
 import MediaDialog, { type MediaKind } from '../audio/MediaDialog';
 import { BREEDS, CAT_VARIANTS, colorsFor, findVariant } from '../cat/variants';
 import type { Needs } from '../cat/catSim';
+import { flushCat, loadCat, MAX_CAT_NAME, validateCatName } from '../cat/storage';
 import { MOODS, type Mood } from './moods';
 import { RoomEngine, type CameraMode, type CatInfo } from './RoomEngine';
 import type { RoomInteractable } from './layout';
@@ -36,21 +38,31 @@ export default function RoomView() {
   const [cam, setCam] = useState<CameraMode>('overview');
   const [cat, setCat] = useState<CatInfo | null>(null);
   const [ok] = useState(webglAvailable);
+  const { session } = useAuth();
+  const uid = session?.id ?? '';
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!ok || !canvas.current) return;
-    let timer: number;
-    const e = new RoomEngine(canvas.current, {
-      onNearby: setNearby,
-      onMessage: (m) => { setMsg(m); window.clearTimeout(timer); timer = window.setTimeout(() => setMsg(''), 2500); },
-      onCat: setCat,
+    if (!ok || !canvas.current || !uid) return;
+    let timer: number, alive = true, e: RoomEngine | null = null, ro: ResizeObserver | null = null;
+    // The cat belongs to the account: load it first, so the room never flashes a different cat.
+    void loadCat(uid).then((stored) => {
+      if (!alive || !canvas.current) return;
+      e = new RoomEngine(canvas.current, {
+        onNearby: setNearby,
+        onMessage: (m) => { setMsg(m); window.clearTimeout(timer); timer = window.setTimeout(() => setMsg(''), 2500); },
+        onCat: setCat,
+      }, stored, uid);
+      engine.current = e;
+      if (import.meta.env.DEV) (window as unknown as { __room?: RoomEngine }).__room = e;
+      ro = new ResizeObserver(() => e?.resize());
+      ro.observe(canvas.current.parentElement!);
+      e.setReducedMotion(reducedMotion);
     });
-    engine.current = e;
-    if (import.meta.env.DEV) (window as unknown as { __room?: RoomEngine }).__room = e;
-    const ro = new ResizeObserver(() => e.resize());
-    ro.observe(canvas.current.parentElement!);
-    return () => { ro.disconnect(); window.clearTimeout(timer); e.dispose(); engine.current = null; };
-  }, [ok]);
+    return () => { alive = false; ro?.disconnect(); window.clearTimeout(timer); e?.dispose(); engine.current = null; void flushCat(); };
+    // reducedMotion is applied by the effect below; it must not rebuild the room
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ok, uid]);
 
   useEffect(() => { engine.current?.setReducedMotion(reducedMotion); }, [reducedMotion, ok]);
 
@@ -87,6 +99,14 @@ export default function RoomView() {
           </label>
           <p className="muted small">Variant {variant.id} of {CAT_VARIANTS.length}</p>
           {cat && (
+            <form className="cat-name" onSubmit={(ev) => { ev.preventDefault(); if (nameDraft !== null && !validateCatName(nameDraft)) { engine.current?.setCatName(nameDraft); setNameDraft(null); } }}>
+              <label>Cat name
+                <input value={nameDraft ?? cat.name} maxLength={MAX_CAT_NAME} onChange={(ev) => setNameDraft(ev.target.value)} />
+              </label>
+              <button className="btn btn-secondary" type="submit" disabled={nameDraft === null || !!validateCatName(nameDraft)}>Save name</button>
+            </form>
+          )}
+          {cat && (
             <ul className="needs" aria-label="Cat needs">
               {NEEDS.map((n) => (
                 <li key={n.key}>
@@ -102,7 +122,7 @@ export default function RoomView() {
         </details>
       </div>
       <div className="cat-bar" role="group" aria-label="Cat actions">
-        <span className="cat-state">{cat ? `Cat: ${STATE_LABEL[cat.state]}` : 'Cat'}</span>
+        <span className="cat-state">{cat ? `${cat.name}: ${STATE_LABEL[cat.state]}` : 'Cat'}</span>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.petCat()}>Pet (1)</button>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.feedCat()}>Feed (2)</button>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.waterCat()}>Water (3)</button>
