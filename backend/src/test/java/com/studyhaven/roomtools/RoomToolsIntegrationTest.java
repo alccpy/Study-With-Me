@@ -196,6 +196,7 @@ class RoomToolsIntegrationTest {
         s(get(t("/timer")), "a", null).andExpect(jsonPath("$.phase").value("short"));
         for (String who : new String[] {"a", "b"}) {
             assertEquals(1, sessions(who)); assertEquals(1500, focusSeconds(who)); assertEquals(1500, total(who));
+            assertEquals(25 + 10, jdbc.queryForObject("select xp from user_profiles where user_id = ?::uuid", Long.class, ids.get(who)));   // room focus time earns like any other
             assertEquals(1, jdbc.queryForObject("select count(*) from study_sessions where user_id = ?::uuid and completed and session_type = 'focus'", Integer.class, ids.get(who)));
         }
         assertEquals(0, sessions("c"));

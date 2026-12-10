@@ -16,7 +16,8 @@ public class TaskService {
     private final TaskRepository repo;
     private final Clock clock;
 
-    public TaskService(TaskRepository repo, Clock clock) { this.repo = repo; this.clock = clock; }
+    private final com.studyhaven.rewards.RewardService rewards;
+    public TaskService(TaskRepository repo, Clock clock, com.studyhaven.rewards.RewardService rewards) { this.repo = repo; this.clock = clock; this.rewards = rewards; }
 
     static TaskDtos.TaskView view(Task t) {
         return new TaskDtos.TaskView(t.getId(), t.getTitle(), t.getDescription(), t.getPriority(), t.getStatus(),
@@ -79,16 +80,22 @@ public class TaskService {
         }
         if (r.description() != null) t.setDescription(r.description().trim());
         if (r.priority() != null) t.setPriority(r.priority());
+        boolean wasDone = "done".equals(t.getStatus());
         if (r.status() != null) t.setStatus(r.status(), clock.instant());
         if (r.dueDate() != null || r.dueTime() != null) applyDue(t, r.dueDate(), r.dueTime());
-        return view(repo.saveAndFlush(t));
+        Task saved = repo.saveAndFlush(t);
+        if (!wasDone && "done".equals(saved.getStatus())) rewards.onTaskDone(userId, saved.getId());
+        return view(saved);
     }
 
     @Transactional
     public TaskDtos.TaskView complete(UUID userId, UUID id) {
         Task t = owned(userId, id);
+        boolean wasDone = "done".equals(t.getStatus());
         t.setStatus("done", clock.instant());
-        return view(repo.saveAndFlush(t));
+        Task saved = repo.saveAndFlush(t);
+        if (!wasDone) rewards.onTaskDone(userId, saved.getId());
+        return view(saved);
     }
 
     @Transactional

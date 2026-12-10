@@ -228,9 +228,25 @@ Limits chosen in Phase 9c (not in the original documents): 100 tasks per room, 8
 
 ### Quests and furniture
 
-- GET /quests/daily
+- GET /quests/daily (built in 10a: today's three quests for the user's own local day, assigned on first opening; each carries its progress, reward and status active, completed or claimed; also the reset time and time zone)
 
-- POST /quests/{questId}/claim
+- POST /quests/{questId}/claim (built in 10a; questId is the id of today's quest as returned by GET /quests/daily; 409 NOT_COMPLETED, ALREADY_CLAIMED or QUEST_EXPIRED; grants the XP and coins once, in one transaction)
+
+- GET /rewards/summary (added in 10a, approved: level, XP, XP into the level and needed for the next, coins and study streak)
+
+Phase 10a design notes (the documents give no numbers; they are all in RewardRules.java):
+
+- Server-authoritative. XP and coins are granted only from facts the server stored: a saved focus session (including time studied in a shared room), a completed personal task, a saved typing attempt, a claimed quest. The ledger (reward_transactions) holds one row per currency, and a unique index on (user, reference type, reference id, currency) makes every award happen once. Only things from the last 48 hours earn.
+
+- Focus time: 1 XP per full minute and 1 coin per 5 minutes studied, plus 10 XP and 5 coins for a finished session; stopping early keeps the time studied. At most 480 minutes a day earn. Personal tasks: 5 XP and 2 coins, up to 10 a day (shared room tasks earn nothing). Typing: a test of 20 seconds or more at 80% accuracy or better earns 5 XP and 1 coin plus 1 XP per 10 net WPM (up to 10), up to 10 a day.
+
+- Levels: total XP for level L is 50 x L x (L - 1): level 2 at 100, level 3 at 300, level 4 at 600.
+
+- Study streak: consecutive local days with at least 10 focus minutes, ending today or, if today has not counted yet, yesterday.
+
+- Days follow the time zone saved in user_settings.timezone, which the browser sets after login. Quests: 3 a day of different kinds, chosen at random from daily_quests (13 seeded definitions: focus minutes, finished focus sessions, tasks, typing tests and, only for someone who is in an open room, studying in a shared room). Progress is counted from the day's stored data; a finished quest can be claimed only on its own day.
+
+- Table deviations: reward_transactions has one row per currency and transaction_type is one of focus, task, typing, quest; user_daily_quests.status is active, completed or claimed.
 
 - GET /furniture
 

@@ -3,6 +3,7 @@ import { useAuth } from '../app/AuthContext';
 import MusicPlayer from '../features/audio/MusicPlayer';
 import TimerDock from '../features/productivity/TimerDock';
 import { ProductivityProvider } from '../features/productivity/ProductivityProvider';
+import { RewardsProvider, useRewards } from '../features/rewards/RewardsProvider';
 import { Button } from './ui';
 
 export const NAV = [
@@ -22,11 +23,12 @@ export function RequireAuth() {
   const loc = useLocation();
   if (status === 'loading') return <main className="auth"><p role="status">Loading…</p></main>;
   // The provider lives inside the logged-in area only, so public pages (reset password, verify email) never remount when the session resolves.
-  return session ? <ProductivityProvider><AppShell /></ProductivityProvider> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  return session ? <ProductivityProvider><RewardsProvider><AppShell /></RewardsProvider></ProductivityProvider> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
 
 function AppShell() {
   const { session, logout, importSummary, dismissImportSummary } = useAuth();
+  const { summary } = useRewards();
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
@@ -39,6 +41,12 @@ function AppShell() {
       </nav>
       <header className="topbar">
         <span className="who">{session?.username ?? session?.email}</span>
+        {summary && (
+          <>
+            <Link to="/rewards" className="badge xp-badge" aria-label={`Level ${summary.level}, ${summary.xp} XP`}>Level {summary.level} · {summary.xp} XP</Link>
+            <Link to="/rewards" className="badge coin-badge" aria-label={`${summary.coins} coins`}>{summary.coins} coins</Link>
+          </>
+        )}
         <Link to="/profile">Profile</Link>
         <Link to="/friends">Friends</Link>
         <Link to="/profile#settings">Settings</Link>

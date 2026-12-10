@@ -174,3 +174,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .rt-chat { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto; }
 .rt-chat li { padding: 2px 0; overflow-wrap: anywhere; }
 .rt-msg { display: block; white-space: pre-wrap; }
+
+.badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent); text-decoration: none; font-size: 0.85rem; }
+.reward-big { font-size: 1.8rem; margin: 4px 0; }
+.reward-notice { min-height: 1.2em; }
+.quests { display: grid; gap: 10px; }
+.quest { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.quest progress { width: 100%; }
+.quest-done { font-weight: 600; }

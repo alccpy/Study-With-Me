@@ -5,6 +5,8 @@ import { useAuth } from '../app/AuthContext';
 import { useSettings, type Theme } from '../app/SettingsContext';
 import { Card } from '../components/ui';
 import { useStartupChecks } from '../hooks/useStartupChecks';
+import { QuestCard } from '../features/rewards/Rewards';
+import { useRewards } from '../features/rewards/RewardsProvider';
 const RoomView = lazy(() => import('../features/room/RoomView'));
 
 function Planned({ title, phase, children }: { title: string; phase: string; children?: React.ReactNode }) {
@@ -17,12 +19,16 @@ function Planned({ title, phase, children }: { title: string; phase: string; chi
 }
 
 export function Home() {
+  const { daily, claim } = useRewards();
   return (
     <>
       <h1>Home</h1>
       <div className="grid">
         <Card title="Quick entry"><p>Step into your personal study room.</p><Link className="btn btn-primary" to="/room">Open Study Room</Link></Card>
-        <Card title="Daily quests"><p className="muted">No quests yet.</p></Card>
+        <Card title="Daily quests">
+          {daily ? <ul className="plain-list quests">{daily.quests.map((q) => <QuestCard key={q.id} q={q} onClaim={(id) => void claim(id)} />)}</ul> : <p className="muted">Loading…</p>}
+          <Link to="/rewards">All rewards</Link>
+        </Card>
         <Card title="Recent activity"><p className="muted">No activity yet.</p></Card>
       </div>
     </>
@@ -56,7 +62,7 @@ export { default as Productivity } from '../features/productivity/Productivity';
 export { default as TypingArena } from '../features/typing/TypingArena';
 export { default as SoundStudio } from '../features/audio/SoundStudio';
 export { default as Friends } from '../features/social/Friends';
-export const Rewards = () => <Planned title="Rewards" phase="Phase 10" />;
+export { default as Rewards } from '../features/rewards/Rewards';
 export const Customization = () => <Planned title="Customization" phase="Phase 10" />;
 
 export function Profile() {

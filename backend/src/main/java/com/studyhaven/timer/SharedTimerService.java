@@ -42,6 +42,7 @@ public class SharedTimerService {
 
     private static final class Stretch { Instant start; Instant since; long accMs; Stretch(Instant t) { start = t; since = t; } }
 
+    private final com.studyhaven.rewards.RewardService rewards;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final Clock clock;
@@ -54,7 +55,8 @@ public class SharedTimerService {
     private final Map<UUID, ScheduledFuture<?>> wakeups = new ConcurrentHashMap<>();
     private final Map<UUID, Map<UUID, Stretch>> stretches = new HashMap<>();
 
-    public SharedTimerService(JdbcTemplate jdbc, TransactionTemplate tx, Clock clock, PresenceService presence, RoomBroadcaster out, PersonLookup people, RoomAccess access, TaskScheduler scheduler) {
+    public SharedTimerService(JdbcTemplate jdbc, TransactionTemplate tx, Clock clock, PresenceService presence, RoomBroadcaster out, PersonLookup people, RoomAccess access, TaskScheduler scheduler, com.studyhaven.rewards.RewardService rewards) {
+        this.rewards = rewards;
         this.jdbc = jdbc; this.tx = tx; this.clock = clock; this.presence = presence; this.out = out; this.people = people; this.access = access; this.scheduler = scheduler;
     }
 
@@ -102,9 +104,13 @@ public class SharedTimerService {
         long secs = Math.round(s.accMs / 1000.0);
         if (secs < 1) return;
         Instant end = at.isAfter(s.start) ? at : s.start;
+        UUID sessionId = UUID.randomUUID();
         int ins = jdbc.update("INSERT INTO study_sessions (id, user_id, session_type, started_at, ended_at, duration_seconds, completed, room_id) VALUES (?, ?, 'focus', ?, ?, ?, ?, ?) ON CONFLICT (user_id, started_at, session_type, ended_at) DO NOTHING",
-            UUID.randomUUID(), user, Timestamp.from(s.start), Timestamp.from(end), (int) secs, completed, room);
-        if (ins == 1) jdbc.update("UPDATE user_profiles SET total_study_seconds = total_study_seconds + ?, updated_at = now() WHERE user_id = ?", secs, user);
+            sessionId, user, Timestamp.from(s.start), Timestamp.from(end), (int) secs, completed, room);
+        if (ins == 1) {
+            jdbc.update("UPDATE user_profiles SET total_study_seconds = total_study_seconds + ?, updated_at = now() WHERE user_id = ?", secs, user);
+            rewards.onFocusSession(user, sessionId, s.start, (int) secs, completed);
+        }
     }
     private void closeAll(UUID room, Instant at, boolean natural, long phaseMs) {
         for (Map.Entry<UUID, Stretch> e : List.copyOf(stretchesOf(room).entrySet())) {

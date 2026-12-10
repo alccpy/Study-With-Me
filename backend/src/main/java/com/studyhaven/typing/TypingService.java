@@ -20,7 +20,8 @@ public class TypingService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    public TypingService(JdbcTemplate jdbc, Clock clock) { this.jdbc = jdbc; this.clock = clock; }
+    private final com.studyhaven.rewards.RewardService rewards;
+    public TypingService(JdbcTemplate jdbc, Clock clock, com.studyhaven.rewards.RewardService rewards) { this.jdbc = jdbc; this.clock = clock; this.rewards = rewards; }
 
     private static ApiException bad(String field, String msg) { return ApiException.badRequest(field, msg); }
 
@@ -66,6 +67,7 @@ public class TypingService {
             UUID.randomUUID(), userId, r.clientAttemptId(), r.mode(), r.difficulty(), r.language(), r.durationSeconds(), r.rawWpm(), r.netWpm(), r.accuracy(), r.cpm(),
             r.correctCharacters(), r.incorrectCharacters(), r.errors(), r.consistency(), Timestamp.from(at));
         TypingDtos.AttemptView v = jdbc.queryForObject(SELECT + " where user_id = ? and client_attempt_id = ?", MAP, userId, r.clientAttemptId());
+        if (inserted == 1) rewards.onTypingAttempt(userId, v.id(), at, r.durationSeconds(), r.accuracy(), r.netWpm());
         return new TypingDtos.SaveResult(v, inserted == 1);
     }
 

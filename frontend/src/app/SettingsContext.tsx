@@ -32,7 +32,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    fetchSettings().then((srv) => { if (!cancelled) setS({ theme: srv.theme, reducedMotion: srv.reducedMotion }); }).catch(() => { /* keep the local copy */ });
+    fetchSettings().then((srv) => {
+      if (!cancelled) setS({ theme: srv.theme, reducedMotion: srv.reducedMotion });
+      // the day's quests and streak follow the local day, so the server needs this device's time zone
+      const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; } })();
+      if (tz && srv.timezone !== tz) patchSettings({ timezone: tz }).catch(() => undefined);
+    }).catch(() => { /* keep the local copy */ });
     return () => { cancelled = true; };
   }, [uid]);
 

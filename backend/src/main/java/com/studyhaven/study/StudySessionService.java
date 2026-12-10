@@ -17,8 +17,9 @@ public class StudySessionService {
     static final Instant EARLIEST = Instant.parse("2020-01-01T00:00:00Z");
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final com.studyhaven.rewards.RewardService rewards;
 
-    public StudySessionService(JdbcTemplate jdbc, Clock clock) { this.jdbc = jdbc; this.clock = clock; }
+    public StudySessionService(JdbcTemplate jdbc, Clock clock, com.studyhaven.rewards.RewardService rewards) { this.jdbc = jdbc; this.clock = clock; this.rewards = rewards; }
 
     /** Saves one finished session. Sending the same record again is a no-op, so retries never double-count study time. */
     @Transactional
@@ -36,8 +37,10 @@ public class StudySessionService {
             insert into study_sessions (id, user_id, session_type, started_at, ended_at, duration_seconds, completed)
             values (?, ?, ?, ?, ?, ?, ?) on conflict (user_id, started_at, session_type, ended_at) do nothing""",
             id, userId, r.sessionType(), Timestamp.from(r.startedAt()), Timestamp.from(r.endedAt()), r.durationSeconds(), r.completed());
-        if (inserted == 1 && "focus".equals(r.sessionType()))
+        if (inserted == 1 && "focus".equals(r.sessionType())) {
             jdbc.update("update user_profiles set total_study_seconds = total_study_seconds + ?, updated_at = now() where user_id = ?", r.durationSeconds(), userId);
+            rewards.onFocusSession(userId, id, r.startedAt(), r.durationSeconds(), r.completed());
+        }
         UUID storedId = jdbc.queryForObject("select id from study_sessions where user_id = ? and started_at = ? and session_type = ? and ended_at = ?", UUID.class,
             userId, Timestamp.from(r.startedAt()), r.sessionType(), Timestamp.from(r.endedAt()));
         return new StudyDtos.SaveResult(new StudyDtos.SessionView(storedId, r.sessionType(), r.startedAt(), r.endedAt(), r.durationSeconds(), r.completed()), inserted == 1);

@@ -36,6 +36,10 @@ Phase 9: multiplayer (friends, rooms, invitations, shared timer, presence).
 
 The browser connects to `/ws` (STOMP over WebSocket). In development Vite proxies `/ws` to the backend. In production the backend host must allow WebSocket upgrades (Render does) and `CORS_ALLOWED_ORIGINS` must list the Netlify site, because the same list is used for the WebSocket origin check. Presence is held in memory: run a single backend instance until a shared broker is added.
 
+## Rewards and daily quests (Phase 10a)
+
+XP, coins, levels, the study streak and three daily quests, all decided by the server from saved sessions, completed tasks and typing results. The amounts are in `backend/src/main/java/com/studyhaven/rewards/RewardRules.java`; the quest list is seeded in migration V8. The Rewards page and the top-bar badges show them. Achievements are Phase 10b; the furniture shop, inventory, room editor and cat items are Phase 10c.
+
 ## Cats in shared rooms (Phase 9d)
 
 Every member's cat appears in the room with its name. Other members can pet it (the owner is told); only the owner feeds and waters it, and needs stay private. A cat is shown only while its owner is in the room.
