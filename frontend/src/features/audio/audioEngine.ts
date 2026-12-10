@@ -113,6 +113,20 @@ export class AudioEngine {
     }
   }
 
+  /** Short two-note chime for finished sessions. Silent (and harmless) if audio has not been unlocked by a click yet. */
+  playChime() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime, level = volumeToGain(this.mixer.master) > 0 ? 0.22 : 0;
+    [[659.25, 0], [880, 0.22]].forEach(([hz, dt]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = hz;
+      g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(level, t + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 1.1);
+      o.connect(g); g.connect(this.master); o.start(t + dt); o.stop(t + dt + 1.2);
+      o.onended = () => { o.disconnect(); g.disconnect(); };
+    });
+  }
+
   /** Level of the final output (after the limiter). Used by tests and calibration. */
   getOutputLevel(): { rms: number; peak: number } {
     if (!this.ctx) return { rms: 0, peak: 0 };

@@ -27,4 +27,4 @@ The application shell (Phase 2) is at http://localhost:5173. Sign-in is a placeh
 - **Render**: create a Blueprint from `render.yaml` (Docker web service + PostgreSQL). Set `CORS_ALLOWED_ORIGINS` to the Netlify site URL.
 
 ## Next
-Phase 6: audio and music (Web Audio service, sound layers, rain intensity, volume controls, presets, built-in licensed Lofi).
+Phase 7: audio and music (Web Audio service, sound layers, rain intensity, volume controls, presets, built-in licensed Lofi).

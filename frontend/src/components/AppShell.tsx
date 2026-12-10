@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../app/AuthContext';
 import MusicPlayer from '../features/audio/MusicPlayer';
+import TimerDock from '../features/productivity/TimerDock';
 import { Button } from './ui';
 
 export const NAV = [
@@ -42,6 +43,7 @@ function AppShell() {
       </header>
       <main className="content"><Outlet /></main>
       <MusicPlayer />
+      <TimerDock />
     </div>
   );
 }

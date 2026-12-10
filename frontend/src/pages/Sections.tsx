@@ -37,7 +37,7 @@ export function StudyRoom() {
   );
 }
 
-export const Productivity = () => <Planned title="Productivity" phase="Phase 6: Pomodoro, countdown, stopwatch and tasks" />;
+export { default as Productivity } from '../features/productivity/Productivity';
 export const TypingArena = () => <Planned title="Typing Arena" phase="Phase 7" />;
 export { default as SoundStudio } from '../features/audio/SoundStudio';
 export const Friends = () => <Planned title="Friends" phase="Phase 9" />;

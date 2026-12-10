@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_POMODORO, displayMs, elapsedMs, formatClock, initialTimer, normalizeTimer, pause, progress, remainingMs, reset, setCountdown, setMode, setPomodoro, start, tick,
+} from './timerState';
+import { completeTask, createTask, deleteTask, isOverdue, isValidDate, normalizeTasks, reopenTask, taskProgress, updateTask, validateTask } from './tasksState';
+
+const MIN = 60_000, T0 = 1_700_000_000_000;
+
+describe('timer state machine', () => {
+  it('starts IDLE with default 25/5/15 pomodoro', () => {
+    const t = initialTimer();
+    expect(t.status).toBe('IDLE'); expect(t.pomodoro).toEqual(DEFAULT_POMODORO); expect(remainingMs(t, T0)).toBe(25 * MIN);
+  });
+  it('derives remaining time from timestamps, not ticks', () => {
+    const t = start(initialTimer('countdown'), T0);
+    expect(remainingMs(t, T0 + 3 * MIN)).toBe(7 * MIN);        // no ticks happened in between
+    expect(formatClock(remainingMs(t, T0 + 3 * MIN + 400))).toBe('07:00'); // 6:59.6 is shown rounded up
+  });
+  it('pause freezes time and resume continues from it', () => {
+    let t = start(initialTimer('countdown'), T0);
+    t = pause(t, T0 + 2 * MIN);
+    expect(t.status).toBe('PAUSED'); expect(remainingMs(t, T0 + 50 * MIN)).toBe(8 * MIN);
+    t = start(t, T0 + 60 * MIN);
+    expect(t.status).toBe('RUNNING'); expect(remainingMs(t, T0 + 61 * MIN)).toBe(7 * MIN);
+  });
+  it('countdown completes once and records it', () => {
+    const t = start(initialTimer('countdown'), T0);
+    expect(tick(t, T0 + 9 * MIN).events).toHaveLength(0);
+    const r = tick(t, T0 + 10 * MIN + 5);
+    expect(r.state.status).toBe('COMPLETED'); expect(r.events).toHaveLength(1);
+    expect(r.events[0].record).toMatchObject({ type: 'countdown', durationSeconds: 600, completed: true, startedAt: T0, endedAt: T0 + 10 * MIN });
+    expect(tick(r.state, T0 + 99 * MIN).events).toHaveLength(0);       // no duplicate record
+    expect(start(r.state, T0 + 99 * MIN).status).toBe('COMPLETED');    // must reset first
+  });
+  it('pomodoro auto-transitions focus → short break → focus', () => {
+    let t = start(initialTimer(), T0);
+    let r = tick(t, T0 + 25 * MIN);
+    expect(r.events[0].record.type).toBe('focus'); expect(r.events[0].next).toBe('short');
+    expect(r.state).toMatchObject({ status: 'RUNNING', phase: 'short', focusDone: 1 });
+    expect(remainingMs(r.state, T0 + 25 * MIN)).toBe(5 * MIN);
+    r = tick(r.state, T0 + 30 * MIN);
+    expect(r.events[0].record.type).toBe('short_break'); expect(r.state.phase).toBe('focus');
+  });
+  it('takes a long break after four focus sessions, then restarts the cycle', () => {
+    let s = start(initialTimer(), T0), now = T0; const types: string[] = [];
+    for (let i = 0; i < 8; i++) { now += (s.phase === 'focus' ? 25 : s.phase === 'short' ? 5 : 15) * MIN; const r = tick(s, now); types.push(...r.events.map((e) => e.record.type)); s = r.state; }
+    expect(types).toEqual(['focus', 'short_break', 'focus', 'short_break', 'focus', 'short_break', 'focus', 'long_break']);
+    expect(s.phase).toBe('focus'); expect(s.focusDone).toBe(0);
+  });
+  it('catches up on several phases after a long inactive tab', () => {
+    const r = tick(start(initialTimer(), T0), T0 + 62 * MIN);          // 25+5+25+5 = 60, then 2 min into focus
+    expect(r.events.map((e) => e.record.type)).toEqual(['focus', 'short_break', 'focus', 'short_break']);
+    expect(r.state.phase).toBe('focus'); expect(remainingMs(r.state, T0 + 62 * MIN)).toBe(23 * MIN);
+    expect(new Set(r.events.map((e) => e.record.id)).size).toBe(4);
+  });
+  it('honours custom durations', () => {
+    const t = setPomodoro(initialTimer(), { focusMin: 50, shortMin: 10, longMin: 30 });
+    expect(remainingMs(t, T0)).toBe(50 * MIN);
+    expect(tick(start(t, T0), T0 + 50 * MIN).state.durationMs).toBe(10 * MIN);
+  });
+  it('rejects invalid durations and changes while running', () => {
+    const t = initialTimer();
+    expect(setPomodoro(t, { focusMin: 0, shortMin: 5, longMin: 15 })).toBe(t);
+    expect(setPomodoro(t, { focusMin: 1.5, shortMin: 5, longMin: 15 })).toBe(t);
+    expect(setPomodoro(t, { focusMin: 601, shortMin: 5, longMin: 15 })).toBe(t);
+    expect(setCountdown(initialTimer('countdown'), -3).countdownMin).toBe(10);
+    const running = start(t, T0);
+    expect(setPomodoro(running, { focusMin: 30, shortMin: 5, longMin: 15 })).toBe(running);
+    expect(setMode(running, 'stopwatch')).toBe(running);
+  });
+  it('stopwatch counts up, pauses, and is recorded on reset', () => {
+    let t = start(initialTimer('stopwatch'), T0);
+    expect(displayMs(t, T0 + 90_000)).toBe(90_000); expect(progress(t, T0 + 90_000)).toBe(0);
+    expect(tick(t, T0 + 99 * MIN).events).toHaveLength(0);
+    t = pause(t, T0 + 2 * MIN);
+    const r = reset(t, T0 + 5 * MIN);
+    expect(r.record).toMatchObject({ type: 'stopwatch', durationSeconds: 120, completed: true });
+    expect(r.state.status).toBe('IDLE'); expect(elapsedMs(r.state, T0)).toBe(0);
+  });
+  it('reset of an unfinished pomodoro or countdown records nothing', () => {
+    const t = start(initialTimer(), T0);
+    const r = reset(t, T0 + 10 * MIN);
+    expect(r.record).toBeNull(); expect(r.state).toMatchObject({ status: 'IDLE', phase: 'focus', focusDone: 0 });
+  });
+  it('progress runs 0 → 1', () => {
+    const t = start(initialTimer('countdown'), T0);
+    expect(progress(t, T0 + 5 * MIN)).toBeCloseTo(0.5); expect(progress(t, T0 + 20 * MIN)).toBe(1);
+  });
+  it('formats clocks', () => {
+    expect(formatClock(25 * MIN)).toBe('25:00'); expect(formatClock(1)).toBe('00:01'); expect(formatClock(3_725_000)).toBe('1:02:05'); expect(formatClock(-5)).toBe('00:00');
+  });
+  it('restores a persisted running timer and survives corrupt data', () => {
+    const t = start(initialTimer(), T0);
+    const restored = normalizeTimer(JSON.parse(JSON.stringify(t)));
+    expect(remainingMs(restored, T0 + 5 * MIN)).toBe(20 * MIN);
+    for (const bad of [null, 'x', 5, {}, { status: 'RUNNING' }, { mode: 'pomodoro', status: 'RUNNING', sessionStartedAt: 'a' }, { pomodoro: { focusMin: -1 } }]) {
+      expect(['IDLE']).toContain(normalizeTimer(bad).status);
+    }
+    expect(normalizeTimer({ ...t, elapsedBefore: 9e12, status: 'PAUSED', runStartedAt: null }).elapsedBefore).toBe(25 * MIN);
+  });
+});
+
+describe('tasks', () => {
+  const mk = () => createTask([], { title: ' Read ch. 3 ', description: 'notes', priority: 'high', dueDate: '2026-12-20' }, T0, 'a').list;
+  it('creates with trimmed title and defaults', () => {
+    const t = mk()[0];
+    expect(t).toMatchObject({ title: 'Read ch. 3', priority: 'high', status: 'todo', dueDate: '2026-12-20', completedAt: null });
+    expect(createTask([], { title: 'x' }, T0, 'b').list[0]).toMatchObject({ priority: 'medium', dueDate: null, description: '' });
+  });
+  it('validates input', () => {
+    expect(validateTask({ title: '   ' }).title).toBeTruthy();
+    expect(validateTask({ title: 'a'.repeat(121) }).title).toBeTruthy();
+    expect(validateTask({ title: 'ok', dueDate: '2026-02-30' }).dueDate).toBeTruthy();
+    expect(validateTask({ title: 'ok', priority: 'x' as never }).priority).toBeTruthy();
+    expect(isValidDate('2028-02-29')).toBe(true); expect(isValidDate('2027-02-29')).toBe(false);
+    const bad = createTask([], { title: '' }, T0, 'z'); expect(bad.list).toEqual([]); expect(bad.errors.title).toBeTruthy();
+  });
+  it('edits, completes, reopens and deletes', () => {
+    let l = mk();
+    l = updateTask(l, 'a', { title: 'Read ch. 4', priority: 'urgent', dueDate: null }).list;
+    expect(l[0]).toMatchObject({ title: 'Read ch. 4', priority: 'urgent', dueDate: null, status: 'todo' });
+    expect(updateTask(l, 'a', { title: '' }).list).toBe(l);
+    l = completeTask(l, 'a', T0 + 5); expect(l[0]).toMatchObject({ status: 'done', completedAt: T0 + 5 });
+    expect(completeTask(l, 'a', T0 + 99)[0].completedAt).toBe(T0 + 5);
+    l = reopenTask(l, 'a', T0); expect(l[0]).toMatchObject({ status: 'todo', completedAt: null });
+    expect(deleteTask(l, 'a')).toEqual([]); expect(deleteTask(l, 'nope')).toHaveLength(1);
+  });
+  it('reports progress and overdue', () => {
+    let l = createTask(mk(), { title: 'b' }, T0, 'b').list;
+    expect(taskProgress(l)).toEqual({ done: 0, total: 2, percent: 0 });
+    l = completeTask(l, 'a', T0); expect(taskProgress(l)).toEqual({ done: 1, total: 2, percent: 50 });
+    expect(taskProgress([])).toEqual({ done: 0, total: 0, percent: 0 });
+    const t = { ...mk()[0] }; expect(isOverdue(t, '2026-12-21')).toBe(true); expect(isOverdue(t, '2026-12-20')).toBe(false);
+    expect(isOverdue({ ...t, status: 'done' }, '2027-01-01')).toBe(false);
+  });
+  it('drops corrupt stored tasks', () => {
+    const good = mk()[0];
+    expect(normalizeTasks([good, good, null, 5, { id: 'q' }, { id: 'r', title: '' }, { ...good, id: 'c', priority: 'zzz', dueDate: 'bad', status: 'weird' }]).map((t) => t.id)).toEqual(['a', 'c']);
+    expect(normalizeTasks('nope')).toEqual([]);
+    expect(normalizeTasks([{ ...good, id: 'c', priority: 'zzz', dueDate: 'bad', status: 'weird' }])[0]).toMatchObject({ priority: 'medium', dueDate: null, status: 'todo' });
+  });
+});
