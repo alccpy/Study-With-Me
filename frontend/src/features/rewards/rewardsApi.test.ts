@@ -34,3 +34,26 @@ describe('rewards helpers', () => {
     off(); notifyProgress(); expect(f).toHaveBeenCalledTimes(1);
   });
 });
+
+import { achievementPercent, achievementProgressText, newlyUnlocked, type Achievement } from './rewardsApi';
+const badge = (id: string, unlocked: boolean, o: Partial<Achievement> = {}): Achievement => ({ id, name: id, description: '', type: 'study_hours', category: 'study', requirement: 5, progress: 0, unlocked, unlockedAt: null, xpReward: 1, coinReward: 1, ...o });
+
+describe('achievements helpers', () => {
+  it('announces only badges unlocked since the last load, never on the first load', () => {
+    expect(newlyUnlocked(null, [badge('a', true)])).toEqual([]);
+    expect(newlyUnlocked([badge('a', true), badge('b', false)], [badge('a', true), badge('b', true), badge('c', false)])).toEqual(['b']);
+    expect(newlyUnlocked([badge('a', false)], [badge('a', false)])).toEqual([]);
+  });
+  it('percent: full when unlocked, clamped and floored otherwise', () => {
+    expect(achievementPercent(badge('a', true, { progress: 0 }))).toBe(100);
+    expect(achievementPercent(badge('a', false, { progress: 2.5, requirement: 5 }))).toBe(50);
+    expect(achievementPercent(badge('a', false, { progress: 4.9, requirement: 5 }))).toBe(98);
+    expect(achievementPercent(badge('a', false, { progress: 9, requirement: 5 }))).toBe(100);
+  });
+  it('progress text has units and one decimal only when needed', () => {
+    expect(achievementProgressText(badge('a', false, { progress: 3.5, requirement: 5 }))).toBe('3.5 / 5 h');
+    expect(achievementProgressText(badge('a', false, { type: 'typing_attempts', progress: 20, requirement: 50 }))).toBe('20 / 50');
+    expect(achievementProgressText(badge('a', false, { type: 'typing_wpm', progress: 60, requirement: 80 }))).toBe('60 / 80 WPM');
+    expect(achievementProgressText(badge('a', false, { type: 'longest_session_minutes', progress: 40, requirement: 60 }))).toBe('40 / 60 min');
+  });
+});

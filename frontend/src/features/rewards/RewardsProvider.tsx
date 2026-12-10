@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../app/AuthContext';
-import { claimQuest, explainReward, getDailyQuests, getSummary, onProgress, type DailyQuests, type Summary } from './rewardsApi';
+import { claimQuest, explainReward, getAchievements, getDailyQuests, getSummary, newlyUnlocked, onProgress, type Achievement, type DailyQuests, type Summary } from './rewardsApi';
 
-interface Value { summary: Summary | null; daily: DailyQuests | null; notice: string; error: string; refresh: () => void; claim: (id: string) => Promise<void>; clearNotice: () => void }
+interface Value { summary: Summary | null; daily: DailyQuests | null; achievements: Achievement[] | null; notice: string; error: string; refresh: () => void; claim: (id: string) => Promise<void>; clearNotice: () => void }
 const Ctx = createContext<Value | null>(null);
 
 /** XP, coins, level, streak and today's quests. The server decides all of it; this only shows it and asks again when something may have changed. */
@@ -11,6 +11,8 @@ export function RewardsProvider({ children }: { children: ReactNode }) {
   const uid = session?.id ?? '';
   const [summary, setSummary] = useState<Summary | null>(null);
   const [daily, setDaily] = useState<DailyQuests | null>(null);
+  const [achievements, setAchievements] = useState<Achievement[] | null>(null);
+  const badges = useRef<Achievement[] | null>(null);
   const [notice, setNotice] = useState(''), [error, setError] = useState('');
   const level = useRef<number | null>(null);
 
@@ -21,9 +23,14 @@ export function RewardsProvider({ children }: { children: ReactNode }) {
       level.current = s.level; setSummary(s);
     }).catch(() => undefined);
     void getDailyQuests().then(setDaily).catch(() => undefined);
+    void getAchievements().then((list) => {
+      const fresh = newlyUnlocked(badges.current, list);
+      if (fresh.length) setNotice(`Achievement unlocked: ${fresh.join(', ')}`);
+      badges.current = list; setAchievements(list);
+    }).catch(() => undefined);
   }, [uid]);
 
-  useEffect(() => { level.current = null; setSummary(null); setDaily(null); load(); }, [load]);
+  useEffect(() => { level.current = null; badges.current = null; setSummary(null); setDaily(null); setAchievements(null); load(); }, [load]);
   useEffect(() => {
     let t: number | undefined;
     const soon = () => { window.clearTimeout(t); t = window.setTimeout(load, 600); };   // several saves in a row ask once
@@ -44,7 +51,7 @@ export function RewardsProvider({ children }: { children: ReactNode }) {
     } catch (e) { setError(explainReward(e)); load(); }
   }, [load]);
 
-  const value = useMemo<Value>(() => ({ summary, daily, notice, error, refresh: load, claim, clearNotice: () => setNotice('') }), [summary, daily, notice, error, load, claim]);
+  const value = useMemo<Value>(() => ({ summary, daily, achievements, notice, error, refresh: load, claim, clearNotice: () => setNotice('') }), [summary, daily, achievements, notice, error, load, claim]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -63,8 +63,15 @@ class RewardsIntegrationTest {
     }
     JsonNode body(ResultActions r) throws Exception { return json.readTree(r.andReturn().getResponse().getContentAsString()); }
     JsonNode summary(String t) throws Exception { return body(send(get("/api/v1/rewards/summary"), t, null).andExpect(status().isOk())); }
-    long xp(String t) throws Exception { return summary(t).get("xp").asLong(); }
-    long coins(String t) throws Exception { return summary(t).get("coins").asLong(); }
+    /** Totals including badge rewards. */
+    long xpAll(String t) throws Exception { return summary(t).get("xp").asLong(); }
+    long coinsAll(String t) throws Exception { return summary(t).get("coins").asLong(); }
+    private long badgeSum(String t, String currency) {
+        return jdbc.queryForObject("select coalesce(sum(amount), 0) from reward_transactions where transaction_type = 'achievement' and currency_type = ? and user_id = (select id from users where email = ?)", Long.class, currency, t.equals(ta) ? "a@x.com" : "b@x.com");
+    }
+    /** What was earned from time, tasks, typing and quests, leaving out badge rewards (those have their own tests). */
+    long xp(String t) throws Exception { return xpAll(t) - badgeSum(t, "xp"); }
+    long coins(String t) throws Exception { return coinsAll(t) - badgeSum(t, "coins"); }
 
     /** Saves a focus session that ended `endMinutesAgo` minutes ago and lasted `minutes`. */
     ResultActions focus(String t, int minutesAgo, int minutes, boolean completed) throws Exception {
@@ -244,11 +251,11 @@ class RewardsIntegrationTest {
         assertEquals("completed", quest(d, "pomodoros").get("status").asText());
         assertEquals("active", quest(d, "tasks").get("status").asText());
 
-        long xpBefore = xp(ta), coinsBefore = coins(ta);
+        long xpBefore = xpAll(ta), coinsBefore = coinsAll(ta);
         send(post("/api/v1/quests/" + focusId + "/claim"), ta, null).andExpect(status().isOk()).andExpect(jsonPath("$.quest.status").value("claimed"))
             .andExpect(jsonPath("$.summary.xp").value(xpBefore + 30)).andExpect(jsonPath("$.summary.coins").value(coinsBefore + 10));
         send(post("/api/v1/quests/" + focusId + "/claim"), ta, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_CLAIMED"));
-        assertEquals(xpBefore + 30, xp(ta));
+        assertEquals(xpBefore + 30, xpAll(ta));
         send(post("/api/v1/quests/" + roundId + "/claim"), tb, null).andExpect(status().isNotFound());           // somebody else's quest
         send(post("/api/v1/quests/" + UUID.randomUUID() + "/claim"), ta, null).andExpect(status().isNotFound());
 
@@ -270,5 +277,58 @@ class RewardsIntegrationTest {
         mvc.perform(get("/api/v1/quests/daily")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/rewards/summary")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/quests/" + UUID.randomUUID() + "/claim")).andExpect(status().isUnauthorized());
+    }
+
+    // ---------- achievements ----------
+
+    JsonNode badges(String t) throws Exception { return body(send(get("/api/v1/achievements"), t, null).andExpect(status().isOk())); }
+    JsonNode badge(JsonNode all, String name) { for (JsonNode b : all) if (name.equals(b.get("name").asText())) return b; return null; }
+
+    @Test void everyBadgeStartsLockedWithZeroProgress() throws Exception {
+        JsonNode all = badges(ta);
+        assertEquals(20, all.size());
+        for (JsonNode b : all) { assertFalse(b.get("unlocked").asBoolean()); assertEquals(0.0, b.get("progress").asDouble()); assertTrue(b.get("requirement").asInt() > 0); }
+        assertEquals("study", all.get(0).get("category").asText()); assertEquals("typing", all.get(all.size() - 1).get("category").asText());
+        assertEquals(0, xp(ta));
+        mvc.perform(get("/api/v1/achievements")).andExpect(status().isUnauthorized());
+    }
+
+    @Test void studyTimeUnlocksBadgesAndPaysOnce() throws Exception {
+        focus(ta, 1, 65, true).andExpect(status().is2xxSuccessful());
+        JsonNode all = badges(ta);
+        for (String n : new String[] {"First Hour", "Half Hour Flow", "Hour of Power"}) { assertTrue(badge(all, n).get("unlocked").asBoolean(), n); assertNotNull(badge(all, n).get("unlockedAt")); }
+        assertFalse(badge(all, "Getting Settled").get("unlocked").asBoolean());
+        assertEquals(1.0, badge(all, "Getting Settled").get("progress").asDouble());         // 65 minutes is 1.0 hours of 5
+        assertFalse(badge(all, "Deep Dive").get("unlocked").asBoolean());
+        assertEquals(65.0, badge(all, "Deep Dive").get("progress").asDouble(), 1.0);
+        assertEquals(75 + 80, xpAll(ta)); assertEquals(18 + 20, coinsAll(ta));                       // the session, then the three badges
+        badges(ta); badges(ta);
+        assertEquals(75 + 80, xpAll(ta));                                                    // looking again pays nothing more
+        assertEquals(6, jdbc.queryForObject("select count(*) from reward_transactions where user_id = ?::uuid and transaction_type = 'achievement'", Integer.class, ida));
+        assertEquals(0, badges(tb).findValues("unlocked").stream().filter(JsonNode::asBoolean).count());
+    }
+
+    @Test void typingBadgesFollowTestsSpeedAndFlawlessRuns() throws Exception {
+        attempt(ta, UUID.randomUUID().toString(), 30, 190, 10).andExpect(status().is2xxSuccessful());       // 60 net WPM, 95% accurate
+        JsonNode all = badges(ta);
+        assertEquals(11 + 15 + 20 + 40, xpAll(ta));                                              // the test, then First Keystrokes, Steady Hands, Swift Fingers
+        for (String n : new String[] {"First Keystrokes", "Steady Hands", "Swift Fingers"}) assertTrue(badge(all, n).get("unlocked").asBoolean(), n);
+        assertFalse(badge(all, "Speed Typist").get("unlocked").asBoolean());
+        assertEquals(60.0, badge(all, "Speed Typist").get("progress").asDouble());
+        assertFalse(badge(all, "Flawless").get("unlocked").asBoolean());
+        attempt(ta, UUID.randomUUID().toString(), 30, 100, 0).andExpect(status().is2xxSuccessful());         // no mistakes
+        all = badges(ta);
+        assertTrue(badge(all, "Flawless").get("unlocked").asBoolean());
+        assertEquals(1.0, badge(all, "Perfectionist").get("progress").asDouble());
+        attempt(ta, UUID.randomUUID().toString(), 10, 60, 0).andExpect(status().is2xxSuccessful());          // too short to count as flawless
+        assertEquals(1.0, badge(badges(ta), "Perfectionist").get("progress").asDouble());
+        assertEquals(3.0, badge(badges(ta), "Warming Up").get("progress").asDouble());
+    }
+
+    @Test void earlierHistoryCountsTowardsBadgesButEarnsNoXpForTheTime() throws Exception {
+        focus(ta, 60 * 24 * 5, 90, true).andExpect(status().is2xxSuccessful());          // five days ago: no time reward…
+        JsonNode all = badges(ta);                                                       // …but it is real study time on record
+        assertTrue(badge(all, "First Hour").get("unlocked").asBoolean());
+        assertEquals(20 + 20 + 40, xpAll(ta));                                           // only the three badges paid
     }
 }

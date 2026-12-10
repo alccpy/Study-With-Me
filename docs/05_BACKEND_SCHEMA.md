@@ -246,7 +246,9 @@ Phase 10a design notes (the documents give no numbers; they are all in RewardRul
 
 - Days follow the time zone saved in user_settings.timezone, which the browser sets after login. Quests: 3 a day of different kinds, chosen at random from daily_quests (13 seeded definitions: focus minutes, finished focus sessions, tasks, typing tests and, only for someone who is in an open room, studying in a shared room). Progress is counted from the day's stored data; a finished quest can be claimed only on its own day.
 
-- Table deviations: reward_transactions has one row per currency and transaction_type is one of focus, task, typing, quest; user_daily_quests.status is active, completed or claimed.
+- Achievements (10b): GET /achievements (added, approved) lists the 20 badges with progress and unlock time. Study time: total hours studied (1, 5, 10, 25, 50, 100, 250) and the longest single focus session (30, 60, 120 minutes). Typing: tests finished (1, 10, 50, 100), best net WPM (30, 50, 80, 100) and flawless tests of 20 seconds or more (1, 10). Each badge pays its XP and coins once when it unlocks (20 to 500 XP). Progress comes from stored data; study time that predates the reward window counts towards badges but earns no time reward. The tables achievements and user_achievements are as in the schema; achievement_type is one of study_hours, longest_session_minutes, typing_attempts, typing_wpm, typing_perfect.
+
+- Table deviations: reward_transactions has one row per currency and transaction_type is one of focus, task, typing, quest, achievement; user_daily_quests.status is active, completed or claimed.
 
 - GET /furniture
 

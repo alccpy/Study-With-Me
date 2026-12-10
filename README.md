@@ -38,7 +38,7 @@ The browser connects to `/ws` (STOMP over WebSocket). In development Vite proxie
 
 ## Rewards and daily quests (Phase 10a)
 
-XP, coins, levels, the study streak and three daily quests, all decided by the server from saved sessions, completed tasks and typing results. The amounts are in `backend/src/main/java/com/studyhaven/rewards/RewardRules.java`; the quest list is seeded in migration V8. The Rewards page and the top-bar badges show them. Achievements are Phase 10b; the furniture shop, inventory, room editor and cat items are Phase 10c.
+XP, coins, levels, the study streak and three daily quests, all decided by the server from saved sessions, completed tasks and typing results. The amounts are in `backend/src/main/java/com/studyhaven/rewards/RewardRules.java`; the quest list is seeded in migration V8. The Rewards page and the top-bar badges show them. Achievements (Phase 10b: 20 badges for study time and typing) unlock and pay automatically. The furniture shop, inventory, room editor and cat items are Phase 10c.
 
 ## Cats in shared rooms (Phase 9d)
 

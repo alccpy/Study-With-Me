@@ -182,3 +182,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .quest { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; }
 .quest progress { width: 100%; }
 .quest-done { font-weight: 600; }
+
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.badge-card { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.badge-card.locked { opacity: 0.6; filter: grayscale(0.7); }
+.badge-card progress { width: 100%; }
+.badge-glyph { font-size: 1.6rem; }

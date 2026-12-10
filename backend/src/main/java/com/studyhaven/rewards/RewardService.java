@@ -26,8 +26,9 @@ public class RewardService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final QuestService quests;
+    private final AchievementService achievements;
 
-    public RewardService(JdbcTemplate jdbc, Clock clock, @org.springframework.context.annotation.Lazy QuestService quests) { this.jdbc = jdbc; this.clock = clock; this.quests = quests; }
+    public RewardService(JdbcTemplate jdbc, Clock clock, @org.springframework.context.annotation.Lazy QuestService quests, @org.springframework.context.annotation.Lazy AchievementService achievements) { this.jdbc = jdbc; this.clock = clock; this.quests = quests; this.achievements = achievements; }
 
     public ZoneId zoneOf(UUID userId) {
         List<String> z = jdbc.queryForList("select timezone from user_settings where user_id = ?", String.class, userId);
@@ -57,7 +58,7 @@ public class RewardService {
     /** Call after a focus session has been newly saved. Study time counts whether or not the session ran to its end. */
     @Transactional
     public void onFocusSession(UUID userId, UUID sessionId, Instant startedAt, int durationSeconds, boolean completed) {
-        if (!recent(startedAt)) { refreshStreak(userId); quests.refresh(userId); return; }
+        if (!recent(startedAt)) { refreshStreak(userId); quests.refresh(userId); achievements.check(userId); return; }
         ZoneId z = zoneOf(userId);
         LocalDate day = startedAt.atZone(z).toLocalDate();
         long before = jdbc.queryForObject("select coalesce(sum(duration_seconds), 0) from study_sessions where user_id = ? and session_type = 'focus' and started_at >= ? and started_at < ?", Long.class,
@@ -70,6 +71,7 @@ public class RewardService {
         }
         refreshStreak(userId);
         quests.refresh(userId);
+        achievements.check(userId);
     }
 
     /** Call when a personal task has just been completed. */
@@ -87,6 +89,7 @@ public class RewardService {
             award(userId, "typing", "typing_attempt", attemptId, TYPING_XP + Math.max(0, speed), TYPING_COINS);
         }
         quests.refresh(userId);
+        achievements.check(userId);
     }
 
     private boolean recent(Instant at) { return at.isAfter(clock.instant().minus(java.time.Duration.ofHours(REWARD_WINDOW_HOURS))); }

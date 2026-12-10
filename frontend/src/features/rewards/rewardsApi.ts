@@ -6,6 +6,20 @@ export interface Quest { id: string; title: string; description: string; questTy
 export interface DailyQuests { date: string; timezone: string; resetsAt: string; quests: Quest[] }
 export interface ClaimResult { quest: Quest; summary: Summary; leveledUp: boolean }
 
+export interface Achievement { id: string; name: string; description: string; type: string; category: 'study' | 'typing'; requirement: number; progress: number; unlocked: boolean; unlockedAt: string | null; xpReward: number; coinReward: number }
+export const getAchievements = () => api<Achievement[]>('/achievements');
+
+/** Names of badges that are unlocked now but were not in the earlier list. Nothing is "new" the first time the list is loaded. */
+export function newlyUnlocked(before: readonly Achievement[] | null, now: readonly Achievement[]): string[] {
+  if (!before) return [];
+  const had = new Set(before.filter((a) => a.unlocked).map((a) => a.id));
+  return now.filter((a) => a.unlocked && !had.has(a.id)).map((a) => a.name);
+}
+export const achievementPercent = (a: Pick<Achievement, 'progress' | 'requirement' | 'unlocked'>) => (a.unlocked ? 100 : a.requirement > 0 ? Math.max(0, Math.min(100, Math.floor((a.progress / a.requirement) * 100))) : 0);
+const UNIT: Record<string, string> = { study_hours: ' h', longest_session_minutes: ' min', typing_wpm: ' WPM' };
+/** "3.5 / 5 h", "20 / 50", "60 / 80 WPM". */
+export const achievementProgressText = (a: Pick<Achievement, 'type' | 'progress' | 'requirement'>) => `${Number.isInteger(a.progress) ? a.progress : a.progress.toFixed(1)} / ${a.requirement}${UNIT[a.type] ?? ''}`;
+
 export const getSummary = () => api<Summary>('/rewards/summary');
 export const getDailyQuests = () => api<DailyQuests>('/quests/daily');
 export const claimQuest = (id: string) => api<ClaimResult>(`/quests/${id}/claim`, { method: 'POST' });

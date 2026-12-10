@@ -16,7 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class RewardsController {
     private final RewardService rewards;
     private final QuestService quests;
-    public RewardsController(RewardService rewards, QuestService quests) { this.rewards = rewards; this.quests = quests; }
+    private final AchievementService achievements;
+    public RewardsController(RewardService rewards, QuestService quests, AchievementService achievements) { this.rewards = rewards; this.quests = quests; this.achievements = achievements; }
+
+    @GetMapping("/achievements") public java.util.List<AchievementService.AchievementView> achievements(@AuthenticationPrincipal Jwt jwt) { return achievements.list(id(jwt)); }
 
     @GetMapping("/rewards/summary") public RewardDtos.Summary summary(@AuthenticationPrincipal Jwt jwt) { return rewards.summary(id(jwt)); }
     @GetMapping("/quests/daily") public RewardDtos.DailyQuests daily(@AuthenticationPrincipal Jwt jwt) { return quests.daily(id(jwt)); }
