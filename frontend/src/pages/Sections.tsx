@@ -1,8 +1,10 @@
+import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../app/AuthContext';
 import { useSettings, type Theme } from '../app/SettingsContext';
 import { Card } from '../components/ui';
 import { useStartupChecks } from '../hooks/useStartupChecks';
+const RoomView = lazy(() => import('../features/room/RoomView'));
 
 function Planned({ title, phase, children }: { title: string; phase: string; children?: React.ReactNode }) {
   return (
@@ -30,7 +32,7 @@ export function StudyRoom() {
   return (
     <>
       <h1>Study Room</h1>
-      <div className="stage" role="img" aria-label="Placeholder for the 3D study room">3D study room (Phase 3)</div>
+      <Suspense fallback={<p className="muted">Loading room…</p>}><RoomView /></Suspense>
     </>
   );
 }

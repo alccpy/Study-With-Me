@@ -27,4 +27,4 @@ The application shell (Phase 2) is at http://localhost:5173. Sign-in is a placeh
 - **Render**: create a Blueprint from `render.yaml` (Docker web service + PostgreSQL). Set `CORS_ALLOWED_ORIGINS` to the Netlify site URL.
 
 ## Next
-Phase 3: 3D study environment (Three.js room, camera, player model, movement, collision, furniture, interactions, lighting).
+Phase 4: interactive cat (model, animations, finite state machine, navigation, needs, feeding, drinking, petting, wand, cat tree, persistence).
