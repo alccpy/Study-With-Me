@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomEvent } from './liveRoom';
-import { applyChatEvent, isPhaseChange, applyTaskEvent, clockOffset, describeChange, formatClock, remainingMs, type ChatMessage, type RoomTask, type SharedTimer } from './roomTools';
+import { applyChatEvent, isPhaseChange, applyTaskEvent, clockOffset, describeChange, formatClock, remainingMs, type ChatMessage, type RoomTask, type SharedTimer } from './roomToolsLogic';
 import { DEFAULT_POMODORO } from '../productivity/timerState';
 
 const person = { id: 'u1', username: 'ann', displayName: 'Ann', avatarId: null, level: 1, studyStreak: 0 };
