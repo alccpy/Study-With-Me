@@ -25,7 +25,7 @@ public class Task {
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
     protected Task() {}
-    public Task(UUID userId, String title) { this.id = UUID.randomUUID(); this.userId = userId; this.title = title; }
+    public Task(UUID id, UUID userId, String title) { this.id = id; this.userId = userId; this.title = title; }
 
     @PrePersist void onCreate() { createdAt = Instant.now(); updatedAt = createdAt; }
     @PreUpdate void onUpdate() { updatedAt = Instant.now(); }

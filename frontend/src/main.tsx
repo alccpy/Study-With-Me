@@ -12,15 +12,15 @@ import './styles/app.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <SettingsProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <SettingsProvider>
           <AudioProvider>
             <ProductivityProvider>
               <App />
             </ProductivityProvider>
           </AudioProvider>
-        </AuthProvider>
-      </SettingsProvider>
+        </SettingsProvider>
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 );

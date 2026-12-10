@@ -1,5 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAudio } from '../audio/AudioProvider';
+import { useAuth } from '../../app/AuthContext';
+import { ApiError } from '../../services/http';
+import {
+  completeTaskRemote, createTaskRemote, deleteTaskRemote, fetchSessions, fetchSettings, fetchTasks, patchSettings, patchTaskRemote, pomodoroFromSettings, postSession, settingsFromPomodoro,
+} from '../../services/dataApi';
+import { LEGACY, scoped } from '../../services/legacyImport';
+import { newUuid } from '../../services/uuid';
 import {
   end, normalizeTimer, pause, reset, setCountdown, setMode, setPomodoro, start, tick,
   type Mode, type PomodoroSettings, type SessionRecord, type TickEvent, type TimerState,
@@ -8,12 +15,11 @@ import {
   completeTask, createTask, deleteTask, normalizeTasks, setStatus, updateTask, type Task, type TaskErrors, type TaskInput, type TaskStatus,
 } from './tasksState';
 
-const TIMER_KEY = 'sh-timer-v1', HISTORY_KEY = 'sh-history-v1', TASKS_KEY = 'sh-tasks-v1';
+const PENDING_KEY = 'sh-pending-sessions-v1';   // finished sessions not yet saved to the server
 const HISTORY_MAX = 500;
 
 const read = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
-const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(36).slice(2)}`);
 
 function normalizeHistory(raw: unknown): SessionRecord[] {
   if (!Array.isArray(raw)) return [];
@@ -41,14 +47,24 @@ interface Value {
 }
 const Ctx = createContext<Value | null>(null);
 
+/** Everything is kept per account. Remounting on a user change gives each account its own timer, tasks and history. */
 export function ProductivityProvider({ children }: { children: ReactNode }) {
+  const { session } = useAuth();
+  return <Inner key={session?.id ?? 'anon'} uid={session?.id ?? 'anon'} signedIn={!!session}>{children}</Inner>;
+}
+
+const isPermanent = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429;
+
+function Inner({ children, uid, signedIn }: { children: ReactNode; uid: string; signedIn: boolean }) {
   const { engine } = useAudio();
+  const TIMER_KEY = scoped(LEGACY.timer, uid), HISTORY_KEY = scoped(LEGACY.history, uid), TASKS_KEY = scoped(LEGACY.tasks, uid), QUEUE_KEY = scoped(PENDING_KEY, uid);
   const [timer, setTimer] = useState<TimerState>(() => normalizeTimer(read(TIMER_KEY)));
   const [history, setHistory] = useState<SessionRecord[]>(() => normalizeHistory(read(HISTORY_KEY)));
   const [tasks, setTasks] = useState<Task[]>(() => normalizeTasks(read(TASKS_KEY)));
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const timerRef = useRef(timer), historyRef = useRef(history);
+  const flushRef = useRef<() => Promise<void>>(async () => {});
 
   const addRecords = useCallback((recs: SessionRecord[]) => {
     if (!recs.length) return;
@@ -57,7 +73,8 @@ export function ProductivityProvider({ children }: { children: ReactNode }) {
     if (!fresh.length) return;
     historyRef.current = [...historyRef.current, ...fresh].slice(-HISTORY_MAX);
     setHistory(historyRef.current); write(HISTORY_KEY, historyRef.current);
-  }, []);
+    if (signedIn) { write(QUEUE_KEY, [...normalizeHistory(read(QUEUE_KEY)), ...fresh]); void flushRef.current(); }
+  }, [HISTORY_KEY, QUEUE_KEY, signedIn]);
   const commit = useCallback((next: TimerState, events: TickEvent[] = [], extra: SessionRecord[] = []) => {
     timerRef.current = next; setTimer(next); write(TIMER_KEY, next);
     addRecords([...events.map((e) => e.record), ...extra]);
@@ -79,8 +96,64 @@ export function ProductivityProvider({ children }: { children: ReactNode }) {
     return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
   }, [timer.status, advance]);
 
-  const saveTasks = useCallback((l: Task[]) => { setTasks(l); write(TASKS_KEY, l); }, []);
+  const saveTasks = useCallback((l: Task[]) => { setTasks(l); write(TASKS_KEY, l); }, [TASKS_KEY]);
   const tasksRef = useRef(tasks); tasksRef.current = tasks;
+
+  // ---- saving to the server ----
+  // Finished sessions are queued in the browser and uploaded one by one; the server ignores a repeat, so retrying is always safe.
+  const flushing = useRef(false), retryTimer = useRef<number | null>(null);
+  const flush = useCallback(async () => {
+    if (!signedIn || flushing.current) return;
+    flushing.current = true;
+    try {
+      for (;;) {
+        const queue = normalizeHistory(read(QUEUE_KEY));
+        if (!queue.length) break;
+        try { await postSession(queue[0]); }
+        catch (e) {
+          if (!isPermanent(e)) { if (retryTimer.current == null) retryTimer.current = window.setTimeout(() => { retryTimer.current = null; void flushRef.current(); }, 30000); return; }
+          // The server will never accept this record (for example an impossible duration), so it is dropped rather than blocking the queue.
+        }
+        write(QUEUE_KEY, normalizeHistory(read(QUEUE_KEY)).filter((r) => r.id !== queue[0].id));
+      }
+    } finally { flushing.current = false; }
+  }, [QUEUE_KEY, signedIn]);
+  flushRef.current = flush;
+
+  // Task changes run one after another so a create always reaches the server before the edits that follow it.
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const resync = useCallback(async () => {
+    try { const list = await fetchTasks(); saveTasks(list); } catch { /* offline: keep what is shown */ }
+  }, [saveTasks]);
+  const remote = useCallback((fn: () => Promise<unknown>) => {
+    if (!signedIn) return;
+    chain.current = chain.current.then(fn).then(() => undefined, (e) => {
+      if (e instanceof ApiError && e.status === 404) return resync();      // already gone on the server
+      setNotice(e instanceof ApiError && e.isNetwork ? 'You seem to be offline, so that change was not saved.' : 'That change could not be saved to your account.');
+      return resync();
+    });
+  }, [signedIn, resync]);
+
+  // Load the account's data. The browser copy shows instantly; the server copy replaces it as soon as it arrives.
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    void flush();
+    Promise.all([fetchTasks(), fetchSessions(), fetchSettings()]).then(([srvTasks, srvSessions, srvSettings]) => {
+      if (cancelled) return;
+      saveTasks(srvTasks);
+      const have = new Set(srvSessions.map((r) => r.id));
+      const unsent = normalizeHistory(read(QUEUE_KEY)).filter((r) => !have.has(r.id));
+      historyRef.current = [...srvSessions, ...unsent].sort((a, b) => a.endedAt - b.endedAt).slice(-HISTORY_MAX);
+      setHistory(historyRef.current); write(HISTORY_KEY, historyRef.current);
+      const next = setPomodoro(timerRef.current, pomodoroFromSettings(srvSettings));   // ignored while a session is in progress
+      if (next !== timerRef.current) commit(next);
+    }).catch(() => { /* offline: keep the browser copy */ });
+    const online = () => { void flushRef.current(); };
+    window.addEventListener('online', online);
+    return () => { cancelled = true; window.removeEventListener('online', online); if (retryTimer.current != null) { window.clearTimeout(retryTimer.current); retryTimer.current = null; } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn]);
 
   const value = useMemo<Value>(() => ({
     timer, now, history, tasks, notice,
@@ -90,14 +163,32 @@ export function ProductivityProvider({ children }: { children: ReactNode }) {
     reset: () => { setNow(Date.now()); commit(reset(timerRef.current)); },
     end: () => { const t = Date.now(); setNow(t); const r = end(timerRef.current, t); commit(r.state, [], r.record ? [r.record] : []); },
     setMode: (m) => commit(setMode(timerRef.current, m)),
-    setPomodoro: (p) => commit(setPomodoro(timerRef.current, p)),
+    setPomodoro: (p) => {
+      const prev = timerRef.current, next = setPomodoro(prev, p);
+      commit(next);
+      if (next !== prev) remote(() => patchSettings(settingsFromPomodoro(p)));
+    },
     setCountdown: (min) => commit(setCountdown(timerRef.current, min)),
-    addTask: (i) => { const r = createTask(tasksRef.current, i, Date.now(), newId()); if (!Object.keys(r.errors).length) saveTasks(r.list); return r.errors; },
-    editTask: (id, i) => { const r = updateTask(tasksRef.current, id, i); if (!Object.keys(r.errors).length) saveTasks(r.list); return r.errors; },
-    removeTask: (id) => saveTasks(deleteTask(tasksRef.current, id)),
-    changeStatus: (id, s) => saveTasks(setStatus(tasksRef.current, id, s, Date.now())),
-    finishTask: (id) => saveTasks(completeTask(tasksRef.current, id, Date.now())),
-  }), [timer, now, history, tasks, notice, commit, engine, saveTasks]);
+    addTask: (i) => {
+      const id = newUuid(), r = createTask(tasksRef.current, i, Date.now(), id);
+      if (!Object.keys(r.errors).length) {
+        saveTasks(r.list);
+        remote(() => createTaskRemote({ id, title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null }));
+      }
+      return r.errors;
+    },
+    editTask: (id, i) => {
+      const r = updateTask(tasksRef.current, id, i);
+      if (!Object.keys(r.errors).length) {
+        saveTasks(r.list);
+        remote(() => patchTaskRemote(id, { title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null }));
+      }
+      return r.errors;
+    },
+    removeTask: (id) => { saveTasks(deleteTask(tasksRef.current, id)); remote(() => deleteTaskRemote(id)); },
+    changeStatus: (id, st) => { saveTasks(setStatus(tasksRef.current, id, st, Date.now())); remote(() => patchTaskRemote(id, { status: st })); },
+    finishTask: (id) => { saveTasks(completeTask(tasksRef.current, id, Date.now())); remote(() => completeTaskRemote(id)); },
+  }), [timer, now, history, tasks, notice, commit, engine, saveTasks, remote]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -74,6 +74,16 @@ class DataIntegrationTest {
         send(get("/api/v1/tasks"), ta, null).andExpect(jsonPath("$.length()").value(0));
     }
 
+    @Test void taskCreateWithClientIdIsIdempotentAndIdsCannotBeStolen() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String body = "{\"id\":\"" + id + "\",\"title\":\"imported\",\"status\":\"done\",\"priority\":\"low\"}";
+        send(post("/api/v1/tasks"), ta, body).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(id)).andExpect(jsonPath("$.status").value("done")).andExpect(jsonPath("$.completedAt").isNotEmpty());
+        send(post("/api/v1/tasks"), ta, body).andExpect(status().isOk());
+        send(get("/api/v1/tasks"), ta, null).andExpect(jsonPath("$.length()").value(1));
+        send(post("/api/v1/tasks"), tb, body).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ID_TAKEN"));
+        send(get("/api/v1/tasks"), tb, null).andExpect(jsonPath("$.length()").value(0));
+    }
+
     @Test void taskValidation() throws Exception {
         for (String bad : new String[] {"{\"title\":\"\"}", "{\"title\":\"   \"}", "{\"title\":\"" + "x".repeat(121) + "\"}", "{\"title\":\"ok\",\"description\":\"" + "d".repeat(1001) + "\"}",
                 "{\"title\":\"ok\",\"priority\":\"critical\"}", "{\"title\":\"ok\",\"dueDate\":\"2026-02-30\"}", "{\"title\":\"ok\",\"dueDate\":\"tomorrow\"}", "{}"})

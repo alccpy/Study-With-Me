@@ -20,7 +20,8 @@ public class TaskController {
     @GetMapping public List<TaskDtos.TaskView> list(@AuthenticationPrincipal Jwt jwt) { return tasks.list(id(jwt)); }
 
     @PostMapping public ResponseEntity<TaskDtos.TaskView> create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TaskDtos.CreateTask r) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(tasks.create(id(jwt), r));
+        TaskDtos.CreateResult res = tasks.create(id(jwt), r);
+        return ResponseEntity.status(res.created() ? HttpStatus.CREATED : HttpStatus.OK).body(res.task());
     }
     @PatchMapping("/{taskId}") public TaskDtos.TaskView update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID taskId, @Valid @RequestBody TaskDtos.UpdateTask r) { return tasks.update(id(jwt), taskId, r); }
     @PostMapping("/{taskId}/complete") public TaskDtos.TaskView complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID taskId) { return tasks.complete(id(jwt), taskId); }

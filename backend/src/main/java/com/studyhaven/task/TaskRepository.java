@@ -9,4 +9,5 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     List<Task> findByUserIdOrderByCreatedAtDesc(UUID userId);
     Optional<Task> findByIdAndUserId(UUID id, UUID userId);
     long countByUserId(UUID userId);
+    boolean existsById(UUID id);
 }

@@ -17,13 +17,14 @@ export const NAV = [
 ];
 
 export function RequireAuth() {
-  const { session } = useAuth();
+  const { status, session } = useAuth();
   const loc = useLocation();
+  if (status === 'loading') return <main className="auth"><p role="status">Loading…</p></main>;
   return session ? <AppShell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
 
 function AppShell() {
-  const { session, logout } = useAuth();
+  const { session, logout, importSummary, dismissImportSummary } = useAuth();
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
@@ -35,13 +36,22 @@ function AppShell() {
         </ul>
       </nav>
       <header className="topbar">
-        <span className="who">{session?.email}</span>
+        <span className="who">{session?.username ?? session?.email}</span>
         <Link to="/profile">Profile</Link>
         <Link to="/friends">Friends</Link>
         <Link to="/profile#settings">Settings</Link>
-        <Button variant="secondary" onClick={logout}>Log out</Button>
+        <Button variant="secondary" onClick={() => void logout()}>Log out</Button>
       </header>
-      <main className="content"><Outlet /></main>
+      <main className="content">
+        {importSummary && (
+          <p className="banner" role="status">
+            Your earlier data from this browser was added to your account ({importSummary.tasks} tasks, {importSummary.sessions} timer sessions, {importSummary.attempts} typing results
+            {importSummary.skipped ? `; ${importSummary.skipped} could not be imported` : ''}).{' '}
+            <button type="button" className="link" onClick={dismissImportSummary}>Dismiss</button>
+          </p>
+        )}
+        <Outlet />
+      </main>
       <MusicPlayer />
       <TimerDock />
     </div>

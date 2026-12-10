@@ -36,16 +36,24 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<TaskDtos.TaskView> list(UUID userId) { return repo.findByUserIdOrderByCreatedAtDesc(userId).stream().map(TaskService::view).toList(); }
 
+    /** Creates a task, or returns the existing one when the same id was already created by this user (a retried request). */
     @Transactional
-    public TaskDtos.TaskView create(UUID userId, TaskDtos.CreateTask r) {
+    public TaskDtos.CreateResult create(UUID userId, TaskDtos.CreateTask r) {
+        UUID id = r.id() == null ? UUID.randomUUID() : r.id();
+        if (r.id() != null) {
+            var mine = repo.findByIdAndUserId(id, userId);
+            if (mine.isPresent()) return new TaskDtos.CreateResult(view(mine.get()), false);
+            if (repo.existsById(id)) throw ApiException.conflict("ID_TAKEN", "That id is already in use.");
+        }
         String title = r.title().trim();
         if (title.isEmpty()) throw ApiException.badRequest("title", "Give the task a title.");
         if (repo.countByUserId(userId) >= MAX_TASKS) throw ApiException.conflict("TASK_LIMIT", "You have reached the limit of " + MAX_TASKS + " tasks.");
-        Task t = new Task(userId, title);
+        Task t = new Task(id, userId, title);
         if (r.description() != null) t.setDescription(r.description().trim());
         if (r.priority() != null) t.setPriority(r.priority());
+        if (r.status() != null) t.setStatus(r.status(), clock.instant());
         t.setDueDate(parseDate(r.dueDate()));
-        return view(repo.save(t));
+        return new TaskDtos.CreateResult(view(repo.saveAndFlush(t)), true);
     }
 
     @Transactional

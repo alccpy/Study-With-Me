@@ -3,13 +3,14 @@ import { Button, Card } from '../../components/ui';
 import { LANGUAGES, LANGUAGE_LABEL, LEVELS, LEVEL_LABEL, type Difficulty, type Language } from './passages';
 import { buildText, isModeAvailable, MODES, MODE_HELP, MODE_LABEL, type TypingMode } from './typingText';
 import { blur, charState, computeStats, createState, elapsedMs, focus, input, tick, type TypingState } from './typingEngine';
-import { addAttempt, compareToBest, makeAttempt, normalizeHistory, personalBest, type Attempt, type Category } from './typingHistory';
+import { addAttempt, compareToBest, makeAttempt, personalBest, type Attempt, type Category } from './typingHistory';
 import { ROWS, keyFor } from './keyboard';
+import { useAuth } from '../../app/AuthContext';
+import { fetchAttempts } from '../../services/dataApi';
+import { newUuid } from '../../services/uuid';
+import { enqueue, flushAttempts, loadHistory, saveHistory, unsent } from './typingSync';
 
-const KEY = 'sh-typing-v1';
-const load = (): Attempt[] => { try { return normalizeHistory(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return []; } };
-const save = (l: Attempt[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* storage full or blocked */ } };
-const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a${Date.now()}${Math.random().toString(36).slice(2)}`);
+const newId = newUuid;
 const fmt = (n: number) => n.toFixed(1);
 const clock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -40,7 +41,9 @@ export default function TypingArena() {
   const [difficulty, setDifficulty] = useState<Difficulty>('beginner');
   const [language, setLanguage] = useState<Language>('python');
   const category: Category = useMemo(() => ({ mode, difficulty, language: difficulty === 'programming' ? language : null }), [mode, difficulty, language]);
-  const [history, setHistory] = useState<Attempt[]>(load);
+  const { session } = useAuth();
+  const uid = session?.id ?? 'anon';
+  const [history, setHistory] = useState<Attempt[]>(() => loadHistory(uid));
   const [run, setRun] = useState<Run>(() => newRun({ mode: 'time', difficulty: 'beginner', language: null }));
   const [now, setNow] = useState(() => Date.now());
   const [result, setResult] = useState<{ attempt: Attempt; previous: Attempt | null; isNewBest: boolean } | null>(null);
@@ -65,6 +68,24 @@ export default function TypingArena() {
     return () => window.clearInterval(id);
   }, [s.status]);
 
+  // Results are saved to the account. If the connection fails they stay queued and are retried.
+  const retry = useRef<number | null>(null);
+  const scheduleRetry = useCallback(() => {
+    if (retry.current != null) return;
+    retry.current = window.setTimeout(() => { retry.current = null; void flushAttempts(uid).then((ok) => { if (!ok) scheduleRetry(); }); }, 30000);
+  }, [uid]);
+  useEffect(() => {
+    let cancelled = false;
+    void flushAttempts(uid).then((ok) => { if (!ok) scheduleRetry(); });
+    fetchAttempts().then((server) => {
+      if (cancelled) return;
+      const have = new Set(server.map((a) => a.id));
+      const merged = [...server, ...unsent(uid).filter((a) => !have.has(a.id))].sort((x, y) => x.completedAt - y.completedAt).slice(-200);
+      setHistory(merged); saveHistory(uid, merged);
+    }).catch(() => { /* offline: keep the browser copy */ });
+    return () => { cancelled = true; if (retry.current != null) { window.clearTimeout(retry.current); retry.current = null; } };
+  }, [uid, scheduleRetry]);
+
   // Save the attempt exactly once when the challenge ends.
   useEffect(() => {
     if (s.status !== 'finished' || recorded.current === run.id || s.keystrokes === 0) return;
@@ -73,8 +94,9 @@ export default function TypingArena() {
     const attempt = makeAttempt(run.id, t, category, st);
     const cmp = compareToBest(historyRef.current, attempt);
     const next = addAttempt(historyRef.current, attempt);
-    setHistory(next); save(next); setResult({ attempt, ...cmp });
-  }, [s, run.id, category]);
+    setHistory(next); saveHistory(uid, next); setResult({ attempt, ...cmp });
+    enqueue(uid, attempt); void flushAttempts(uid).then((ok) => { if (!ok) scheduleRetry(); });
+  }, [s, run.id, category, uid, scheduleRetry]);
 
   const stats = computeStats(s, now);
   const best = personalBest(history, category);

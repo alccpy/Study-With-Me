@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useAuth } from './AuthContext';
+import { fetchSettings, patchSettings } from '../services/dataApi';
 
 export type Theme = 'system' | 'light' | 'dark';
 interface Settings { theme: Theme; reducedMotion: boolean }
@@ -7,19 +9,40 @@ interface SettingsValue extends Settings { update: (p: Partial<Settings>) => voi
 const KEY = 'sh-settings';
 const Ctx = createContext<SettingsValue | null>(null);
 
-// Stored locally for now; Phase 8 persists these through /api/v1/settings (user_settings table).
+/**
+ * Theme and reduced motion. The browser keeps a copy so the login pages and the first paint use the last choice; once signed in,
+ * the account's saved settings (GET/PATCH /api/v1/settings) take over and every change is saved to the server.
+ */
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  const { session } = useAuth();
+  const uid = session?.id ?? null;
   const [s, setS] = useState<Settings>(() => {
     try { return { theme: 'system', reducedMotion: false, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; }
     catch { return { theme: 'system', reducedMotion: false }; }
   });
+  const uidRef = useRef(uid); uidRef.current = uid;
+
   useEffect(() => {
     const r = document.documentElement;
     if (s.theme === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', s.theme);
     r.toggleAttribute('data-reduced-motion', s.reducedMotion);
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
   }, [s]);
-  const value = useMemo(() => ({ ...s, update: (p: Partial<Settings>) => setS((o) => ({ ...o, ...p })) }), [s]);
+
+  useEffect(() => {
+    if (!uid) return;
+    let cancelled = false;
+    fetchSettings().then((srv) => { if (!cancelled) setS({ theme: srv.theme, reducedMotion: srv.reducedMotion }); }).catch(() => { /* keep the local copy */ });
+    return () => { cancelled = true; };
+  }, [uid]);
+
+  const value = useMemo(() => ({
+    ...s,
+    update: (p: Partial<Settings>) => {
+      setS((o) => ({ ...o, ...p }));
+      if (uidRef.current) patchSettings(p).catch(() => { /* the local copy still applies; it is saved again on the next change */ });
+    },
+  }), [s]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

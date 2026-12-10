@@ -104,6 +104,12 @@ Base path: /api/v1
 
 - POST /auth/forgot-password
 
+- POST /auth/reset-password (completes the forgot-password flow; revokes all sessions)
+
+- POST /auth/verify-email (completes email verification)
+
+- GET /settings, PATCH /settings (theme, reduced motion and Pomodoro lengths are used by the app)
+
 ### Users
 
 - GET /users/me
@@ -166,7 +172,7 @@ Base path: /api/v1
 
 ### Typing
 
-- GET /typing/passages
+- GET /typing/passages (not built: the app generates its own passages locally)
 
 - POST /typing/attempts
 

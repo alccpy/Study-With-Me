@@ -146,3 +146,4 @@ b, .num { font-variant-numeric: tabular-nums; }
 .media-frame { width: 100%; border: 0; border-radius: 12px; display: block; margin-top: 10px; }
 .shuffle-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .music-controls .btn[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
