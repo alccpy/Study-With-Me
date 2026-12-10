@@ -35,3 +35,7 @@ Phase 9: multiplayer (friends, rooms, invitations, shared timer, presence).
 ## Live rooms (Phase 9b)
 
 The browser connects to `/ws` (STOMP over WebSocket). In development Vite proxies `/ws` to the backend. In production the backend host must allow WebSocket upgrades (Render does) and `CORS_ALLOWED_ORIGINS` must list the Netlify site, because the same list is used for the WebSocket origin check. Presence is held in memory: run a single backend instance until a shared broker is added.
+
+## Room tools (Phase 9c)
+
+Inside a shared room there is a shared Pomodoro timer (any member can set it up and control it), shared tasks and a text chat. Room focus time is saved to each member's own study history. The shared timer's phases advance on the server and each member's unsaved study stretch is held in memory, so a server restart can lose the stretch in progress, and (like presence) this needs a single backend instance.

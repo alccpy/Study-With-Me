@@ -44,3 +44,4 @@ export function explain(e: unknown): string {
 }
 /** The codes people type are shown in capitals and never contain 0, O, 1 or I. */
 export const normalizeCode = (s: string) => s.trim().toUpperCase().replace(/\s+/g, '');
+export const getRoom = (id: string) => api<Room>(`/rooms/${id}`);

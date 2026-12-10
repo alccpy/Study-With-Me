@@ -150,7 +150,33 @@ Base path: /api/v1
 
 - GET /invitations and PATCH /invitations/{invitationId} (added, approved: the invitations you received; action accept or decline)
 
-Limits chosen in Phase 9a (not in the original documents): at most 5 open rooms per user, 200 friends, 50 pending requests sent. Live presence, the shared timer, shared tasks, chat and cat synchronisation are Phases 9b to 9d.
+Limits chosen in Phase 9a (not in the original documents): at most 5 open rooms per user, 200 friends, 50 pending requests sent. Live presence (9b), the shared timer, shared tasks and chat (9c) and cat synchronisation (9d, not built yet) came later.
+
+### Room tools (built in Phase 9c; every call needs membership of an open room, otherwise 404)
+
+Shared timer, a Pomodoro that any member sets up and controls (added, approved):
+
+- GET /rooms/{roomId}/timer (config, phase focus/short/long, status idle/running/paused/completed, focusDone, durationMs, elapsedBeforeMs, runStartedAt, serverNow, controlledBy = the last member who changed it)
+
+- POST /rooms/{roomId}/timer/start (focusMin, shortMin, longMin, sessions, shortEvery, longEvery; minutes 1 to 600, counts 1 to 99; 409 TIMER_ACTIVE while running or paused)
+
+- POST /rooms/{roomId}/timer/pause (409 NOT_RUNNING), /resume (409 NOT_PAUSED), /reset
+
+The server owns the clock: phases advance on their own (after a long break or the last focus session the run completes), and a running timer is picked up again after a server restart. Clients count down from serverNow, so a wrong device clock changes nothing. Focus time is credited to each member while they are present in the room: a finished phase saves a completed focus session for everyone present for the whole phase; a reset, or leaving the room, saves only the time studied as an unfinished session. Paused time and breaks earn nothing. Credited sessions carry room_id.
+
+Shared tasks (stored in tasks with scope 'room' and room_id; they never appear in personal task lists):
+
+- GET /rooms/{roomId}/tasks, POST /rooms/{roomId}/tasks (title up to 120, priority, optional assignedTo, optional client id for safe retries: 409 ID_TAKEN)
+
+- PATCH /rooms/{roomId}/tasks/{taskId} (title, description, priority, status todo/in_progress/done, assignedTo; the nil UUID clears the assignee), POST .../complete
+
+- DELETE /rooms/{roomId}/tasks/{taskId} (the host or the person who made it; otherwise 403)
+
+Chat (text only):
+
+- GET /rooms/{roomId}/messages (the last 200, oldest first), POST /rooms/{roomId}/messages (1 to 500 characters, stored and shown as plain text), DELETE /rooms/{roomId}/messages/{messageId} (the host or the sender; otherwise 403)
+
+Limits chosen in Phase 9c (not in the original documents): 100 tasks per room, 8 chat messages per 10 seconds per person (429), only the newest 200 messages kept. Leaving a room clears your task assignments in it.
 
 ### Tasks and sessions
 
@@ -229,9 +255,9 @@ Endpoint: /ws. Room topic pattern: /topic/rooms/{roomId}. Private user notificat
 | Room | room.member.joined, room.member.left, room.state, room.removed (the last two added in 9b: your private channel gets the room's current players when you enter, and a notice if you are removed) |
 | Player | player.position.updated, player.interaction (not built), player.entered, player.left, player.status.updated (the last three added in 9b) |
 | Cat | cat.state.updated, cat.interaction.started, cat.interaction.ended |
-| Timer | timer.state.updated |
-| Task | task.updated |
-| Chat | chat.message |
+| Timer | timer.state.updated (9c; payload is the full timer view) |
+| Task | task.updated (9c; payload {action: created, updated or deleted, task}) |
+| Chat | chat.message (9c; payload {action: created, message} or {action: deleted, id}) |
 | Typing | typing.progress.updated, typing.race.completed |
 
 Each event should include an event ID, event type, room ID when applicable, sender ID, server timestamp and payload. Validate room membership and permissions before publishing or accepting events.

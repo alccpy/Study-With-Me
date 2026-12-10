@@ -161,3 +161,16 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .room-picker select { padding: 8px; border-radius: 8px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; }
 .live-panel { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); }
 .live-panel ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+.room-tools { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin: 8px 0; }
+.rt-card { padding: 10px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); }
+.rt-card h3 { margin: 0 0 6px; }
+.rt-clock { font-size: 2.2rem; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.rt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.rt-grid input { width: 100%; }
+.rt-note { min-height: 1.2em; margin: 6px 0 0; }
+.rt-err { color: var(--danger, #b3261e); }
+.rt-done b { text-decoration: line-through; }
+.rt-chat { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto; }
+.rt-chat li { padding: 2px 0; overflow-wrap: anywhere; }
+.rt-msg { display: block; white-space: pre-wrap; }

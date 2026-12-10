@@ -144,6 +144,7 @@ public class RoomService {
         if (r == null || !isMember(id, me)) throw ApiException.notFound("Room not found.");
         boolean wasHost = count("SELECT count(*) FROM room_members WHERE room_id = ? AND user_id = ? AND role = 'host'", id, me) > 0;
         jdbc.update("DELETE FROM room_members WHERE room_id = ? AND user_id = ?", id, me);
+        jdbc.update("UPDATE tasks SET assigned_to = NULL WHERE room_id = ? AND assigned_to = ?", id, me);   // their assignments go back to "nobody"
         live.memberLeft(id, me);
         if (count("SELECT count(*) FROM room_members WHERE room_id = ?", id) == 0) {
             jdbc.update("UPDATE study_rooms SET room_status = 'closed', updated_at = now() WHERE id = ?", id);

@@ -6,7 +6,8 @@ import MediaDialog, { type MediaKind } from '../audio/MediaDialog';
 import { BREEDS, CAT_VARIANTS, colorsFor, findVariant } from '../cat/variants';
 import type { Needs } from '../cat/catSim';
 import { useProductivity } from '../productivity/ProductivityProvider';
-import { activityStatus, applyEvent, LiveRoom, type ConnState, type LivePlayer } from '../social/liveRoom';
+import { activityStatus, applyEvent, LiveRoom, type ConnState, type LivePlayer, type RoomEvent } from '../social/liveRoom';
+import RoomTools from '../social/RoomTools';
 import { flushCat, loadCat, MAX_CAT_NAME, validateCatName } from '../cat/storage';
 import { MOODS, type Mood } from './moods';
 import { RoomEngine, type CameraMode, type CatInfo } from './RoomEngine';
@@ -48,6 +49,7 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   const uid = session?.id ?? '';
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const live = useRef<LiveRoom | null>(null);
+  const bus = useRef(new Set<(e: RoomEvent) => void>());   // lets the room's tools hear the live events
   const [engineUp, setEngineUp] = useState(false);
   const [players, setPlayers] = useState<ReadonlyMap<string, LivePlayer>>(new Map());
   const [conn, setConn] = useState<ConnState>('closed');
@@ -81,7 +83,7 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   // Join the shared room's live channel; leave it when the room changes or this page closes.
   useEffect(() => {
     if (!roomId || !ok || !uid) return;
-    const l = new LiveRoom(roomId, { onEvent: (e) => setPlayers((p) => applyEvent(p, e, uid)), onConn: setConn, onRemoved: () => onRemoved?.() });
+    const l = new LiveRoom(roomId, { onEvent: (e) => { setPlayers((p) => applyEvent(p, e, uid)); bus.current.forEach((f) => f(e)); }, onConn: setConn, onRemoved: () => onRemoved?.() });
     live.current = l; l.connect();
     return () => { l.close(); live.current = null; setPlayers(new Map()); };
     // onRemoved is read when it fires; a new function each render must not reconnect
@@ -158,6 +160,7 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
           </ul>
         </section>
       )}
+      {roomId && <RoomTools roomId={roomId} me={uid} conn={conn} bus={bus} />}
       <div className="cat-bar" role="group" aria-label="Cat actions">
         <span className="cat-state">{cat ? `${cat.name}: ${STATE_LABEL[cat.state]}` : 'Cat'}</span>
         <button className="btn btn-secondary" disabled={!near} onClick={() => engine.current?.petCat()}>Pet (1)</button>

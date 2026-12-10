@@ -13,7 +13,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class RoomBroadcaster {
     private final SimpMessagingTemplate out;
     private final PresenceService presence;
-    public RoomBroadcaster(SimpMessagingTemplate out, PresenceService presence) { this.out = out; this.presence = presence; }
+    private final org.springframework.context.ApplicationEventPublisher events;
+    public RoomBroadcaster(SimpMessagingTemplate out, PresenceService presence, org.springframework.context.ApplicationEventPublisher events) { this.out = out; this.presence = presence; this.events = events; }
 
     public static String topic(UUID roomId) { return "/topic/rooms/" + roomId; }
     public void publish(RoomEvent e) { out.convertAndSend(topic(e.roomId()), e); }
@@ -32,7 +33,7 @@ public class RoomBroadcaster {
         afterCommit(() -> {
             boolean wasHere = presence.evict(roomId, userId);
             publish(RoomEvent.of("room.member.left", roomId, userId, Map.of("userId", userId)));
-            if (wasHere) publish(RoomEvent.of("player.left", roomId, userId, Map.of()));
+            if (wasHere) { publish(RoomEvent.of("player.left", roomId, userId, Map.of())); events.publishEvent(new PresenceChanged(roomId, userId, false)); }
             toUser(userId, RoomEvent.of("room.removed", roomId, userId, Map.of()));
         });
     }

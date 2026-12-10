@@ -18,10 +18,11 @@ import org.springframework.web.socket.messaging.SessionUnsubscribeEvent;
 public class PresenceEvents {
     private final PresenceService presence;
     private final RoomBroadcaster out;
+    private final org.springframework.context.ApplicationEventPublisher events;
     /** session id + subscription id -> room, so an UNSUBSCRIBE or a dropped connection can be matched to a room */
     private final Map<String, UUID> subscriptions = new ConcurrentHashMap<>();
 
-    public PresenceEvents(PresenceService presence, RoomBroadcaster out) { this.presence = presence; this.out = out; }
+    public PresenceEvents(PresenceService presence, RoomBroadcaster out, org.springframework.context.ApplicationEventPublisher events) { this.presence = presence; this.out = out; this.events = events; }
 
     @EventListener
     public void subscribed(SessionSubscribeEvent e) {
@@ -34,7 +35,7 @@ public class PresenceEvents {
         String key = acc.getSessionId() + "/" + acc.getSubscriptionId();
         subscriptions.put(key, room);
         boolean first = presence.enter(room, me, key);
-        if (first) out.publish(RoomEvent.of("player.entered", room, me, PresenceService.describe(presence.get(room, me))));
+        if (first) { out.publish(RoomEvent.of("player.entered", room, me, PresenceService.describe(presence.get(room, me)))); events.publishEvent(new PresenceChanged(room, me, true)); }
         out.toUser(me, RoomEvent.of("room.state", room, me, Map.of("players", presence.snapshot(room))));
     }
 
@@ -55,6 +56,6 @@ public class PresenceEvents {
         UUID room = subscriptions.remove(key);
         if (room == null || p == null) return;
         UUID me = UUID.fromString(p.getName());
-        if (presence.leave(room, me, key)) out.publish(RoomEvent.of("player.left", room, me, Map.of()));
+        if (presence.leave(room, me, key)) { out.publish(RoomEvent.of("player.left", room, me, Map.of())); events.publishEvent(new PresenceChanged(room, me, false)); }
     }
 }

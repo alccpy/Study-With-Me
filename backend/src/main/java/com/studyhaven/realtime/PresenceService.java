@@ -57,6 +57,7 @@ public class PresenceService {
         return removed;
     }
 
+    public Set<UUID> presentUsers(UUID roomId) { Map<UUID, Entry> r = rooms.get(roomId); return r == null ? Set.of() : Set.copyOf(r.keySet()); }
     public boolean isPresent(UUID roomId, UUID userId) { Map<UUID, Entry> r = rooms.get(roomId); return r != null && r.containsKey(userId); }
     public Player get(UUID roomId, UUID userId) { Map<UUID, Entry> r = rooms.get(roomId); Entry e = r == null ? null : r.get(userId); return e == null ? null : e.player; }
 
