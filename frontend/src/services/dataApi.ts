@@ -8,13 +8,13 @@ import type { PomodoroSettings } from '../features/productivity/timerState';
 import { api } from './http';
 
 // ---- tasks ----
-interface TaskDto { id: string; title: string; description: string; priority: Priority; status: TaskStatus; dueDate: string | null; createdAt: string; completedAt: string | null }
+interface TaskDto { id: string; title: string; description: string; priority: Priority; status: TaskStatus; dueDate: string | null; dueTime: string | null; createdAt: string; completedAt: string | null }
 export const taskFromDto = (d: TaskDto): Task => ({
-  id: d.id, title: d.title, description: d.description, priority: d.priority, status: d.status, dueDate: d.dueDate,
+  id: d.id, title: d.title, description: d.description, priority: d.priority, status: d.status, dueDate: d.dueDate, dueTime: d.dueTime,
   createdAt: Date.parse(d.createdAt), completedAt: d.completedAt ? Date.parse(d.completedAt) : null,
 });
-export interface TaskWrite { id?: string; title?: string; description?: string; priority?: Priority; status?: TaskStatus; dueDate?: string | null }
-const body = (t: TaskWrite) => ({ ...t, dueDate: t.dueDate === undefined ? undefined : t.dueDate ?? '' });
+export interface TaskWrite { id?: string; title?: string; description?: string; priority?: Priority; status?: TaskStatus; dueDate?: string | null; dueTime?: string | null }
+const body = (t: TaskWrite) => ({ ...t, dueDate: t.dueDate === undefined ? undefined : t.dueDate ?? '', dueTime: t.dueTime === undefined ? undefined : t.dueTime ?? '' });
 
 export const fetchTasks = async (): Promise<Task[]> => (await api<TaskDto[]>('/tasks')).map(taskFromDto).sort((a, b) => a.createdAt - b.createdAt);
 export const createTaskRemote = (t: TaskWrite & { id: string; title: string }) => api('/tasks', { method: 'POST', body: body(t) });

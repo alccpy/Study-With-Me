@@ -4,6 +4,7 @@ import com.studyhaven.web.ApiException;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,7 @@ public class TaskService {
 
     static TaskDtos.TaskView view(Task t) {
         return new TaskDtos.TaskView(t.getId(), t.getTitle(), t.getDescription(), t.getPriority(), t.getStatus(),
-            t.getDueDate() == null ? null : t.getDueDate().toString(), t.getCreatedAt(), t.getCompletedAt());
+            t.getDueDate() == null ? null : t.getDueDate().toString(), t.getDueTime() == null ? null : t.getDueTime().toString(), t.getCreatedAt(), t.getCompletedAt());
     }
 
     static LocalDate parseDate(String s) {
@@ -29,6 +30,18 @@ public class TaskService {
             if (d.getYear() < 2000 || d.getYear() > 2100) throw new DateTimeException("range");
             return d;
         } catch (DateTimeException e) { throw ApiException.badRequest("dueDate", "Enter a valid date (YYYY-MM-DD)."); }
+    }
+
+    /**
+     * null means "leave as is"; an empty string clears. A due time needs a due date, and clearing the date clears the time.
+     */
+    static void applyDue(Task t, String date, String time) {
+        if (date != null) { t.setDueDate(parseDate(date)); if (t.getDueDate() == null) t.setDueTime(null); }
+        if (time != null) {
+            if (time.isEmpty()) t.setDueTime(null);
+            else if (t.getDueDate() == null) throw ApiException.badRequest("dueTime", "Choose a due date before setting a time.");
+            else t.setDueTime(LocalTime.parse(time));
+        }
     }
 
     private Task owned(UUID userId, UUID id) { return repo.findByIdAndUserId(id, userId).orElseThrow(() -> ApiException.notFound("Task not found.")); }
@@ -52,7 +65,7 @@ public class TaskService {
         if (r.description() != null) t.setDescription(r.description().trim());
         if (r.priority() != null) t.setPriority(r.priority());
         if (r.status() != null) t.setStatus(r.status(), clock.instant());
-        t.setDueDate(parseDate(r.dueDate()));
+        applyDue(t, r.dueDate(), r.dueTime());
         return new TaskDtos.CreateResult(view(repo.saveAndFlush(t)), true);
     }
 
@@ -67,7 +80,7 @@ public class TaskService {
         if (r.description() != null) t.setDescription(r.description().trim());
         if (r.priority() != null) t.setPriority(r.priority());
         if (r.status() != null) t.setStatus(r.status(), clock.instant());
-        if (r.dueDate() != null) t.setDueDate(parseDate(r.dueDate()));
+        if (r.dueDate() != null || r.dueTime() != null) applyDue(t, r.dueDate(), r.dueTime());
         return view(repo.saveAndFlush(t));
     }
 

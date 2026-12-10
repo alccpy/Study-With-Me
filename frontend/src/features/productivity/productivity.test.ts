@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_POMODORO, afterFocus, displayMs, elapsedMs, end, formatClock, initialTimer, normalizeTimer, pause, progress, remainingMs, reset, sessionLabel, setCountdown, setMode, setPomodoro, start, tick,
+  DEFAULT_POMODORO, afterFocus, displayMs, elapsedMs, end, formatClock, initialTimer, normalizeTimer, pause, progress, remainingMs, reset, resetRecording, sessionLabel, setCountdown, setMode, setPomodoro, start, tick,
 } from './timerState';
 import { completeTask, createTask, deleteTask, isOverdue, isValidDate, normalizeTasks, reopenTask, taskProgress, updateTask, validateTask } from './tasksState';
 
@@ -184,5 +184,59 @@ describe('tasks', () => {
     expect(normalizeTasks([good, good, null, 5, { id: 'q' }, { id: 'r', title: '' }, { ...good, id: 'c', priority: 'zzz', dueDate: 'bad', status: 'weird' }]).map((t) => t.id)).toEqual(['a', 'c']);
     expect(normalizeTasks('nope')).toEqual([]);
     expect(normalizeTasks([{ ...good, id: 'c', priority: 'zzz', dueDate: 'bad', status: 'weird' }])[0]).toMatchObject({ priority: 'medium', dueDate: null, status: 'todo' });
+  });
+});
+
+describe('stopping a focus session early', () => {
+  it('Reset during a Pomodoro focus session records the time studied as an unfinished focus session', () => {
+    const run = start(initialTimer(), T0);
+    const r = resetRecording(run, T0 + 20 * MIN);
+    expect(r.state.status).toBe('IDLE');
+    expect(r.record).toMatchObject({ type: 'focus', completed: false, durationSeconds: 20 * 60, startedAt: T0, endedAt: T0 + 20 * MIN });
+  });
+  it('time spent paused is not counted', () => {
+    const paused = pause(start(initialTimer(), T0), T0 + 10 * MIN);
+    const r = resetRecording(paused, T0 + 40 * MIN);
+    expect(r.record?.durationSeconds).toBe(10 * 60);
+  });
+  it('never records more than the session length', () => {
+    const run = start(initialTimer(), T0);
+    expect(resetRecording(run, T0 + 25 * MIN - 1).record!.durationSeconds).toBeLessThanOrEqual(25 * 60);
+  });
+  it('discards an idle timer, under one second, a break, a countdown and the stopwatch', () => {
+    expect(resetRecording(initialTimer(), T0).record).toBeNull();
+    expect(resetRecording(start(initialTimer(), T0), T0 + 500).record).toBeNull();
+    const brk = { ...start(initialTimer(), T0), phase: 'short' as const };
+    expect(resetRecording(brk, T0 + 2 * MIN).record).toBeNull();
+    expect(resetRecording(start(initialTimer('countdown'), T0), T0 + 2 * MIN).record).toBeNull();
+    expect(resetRecording(start(initialTimer('stopwatch'), T0), T0 + 2 * MIN).record).toBeNull();
+  });
+});
+
+describe('task due time', () => {
+  const base = { title: 'Submit form', dueDate: '2026-12-20' };
+  it('needs a date and a valid HH:MM time', () => {
+    expect(validateTask({ ...base, dueTime: '09:30' })).toEqual({});
+    expect(validateTask({ title: 'x', dueTime: '09:30' }).dueTime).toMatch(/date/);
+    for (const bad of ['24:00', '9:30', '12:60', 'noon']) expect(validateTask({ ...base, dueTime: bad }).dueTime).toBeDefined();
+  });
+  it('is stored with the task and dropped when the date is cleared', () => {
+    const { list } = createTask([], { ...base, dueTime: '09:30' }, T0, 'a');
+    expect(list[0].dueTime).toBe('09:30');
+    expect(updateTask(list, 'a', { title: 'Submit form', dueDate: null, dueTime: '09:30' }).errors.dueTime).toBeDefined();
+    expect(updateTask(list, 'a', { title: 'Submit form', dueDate: '2026-12-21', dueTime: null }).list[0].dueTime).toBeNull();
+  });
+  it('is overdue after the time on the due day, not before', () => {
+    const t = { ...createTask([], { ...base, dueTime: '09:30' }, T0, 'a').list[0] };
+    expect(isOverdue(t, '2026-12-20', '09:29')).toBe(false);
+    expect(isOverdue(t, '2026-12-20', '09:31')).toBe(true);
+    expect(isOverdue(t, '2026-12-21', '00:00')).toBe(true);
+    expect(isOverdue({ ...t, dueTime: null }, '2026-12-20', '23:59')).toBe(false);   // date only: due until the day ends
+  });
+  it('is read back from storage only when valid and attached to a date', () => {
+    const ok = { id: '1', title: 't', status: 'todo', dueDate: '2026-12-20', dueTime: '08:15' };
+    expect(normalizeTasks([ok])[0].dueTime).toBe('08:15');
+    expect(normalizeTasks([{ ...ok, dueTime: '25:00' }])[0].dueTime).toBeNull();
+    expect(normalizeTasks([{ ...ok, id: '2', dueDate: null }])[0].dueTime).toBeNull();
   });
 });

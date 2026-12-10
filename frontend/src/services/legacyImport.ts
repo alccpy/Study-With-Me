@@ -38,7 +38,7 @@ async function run(uid: string): Promise<ImportSummary | null> {
   for (const t of tasks) {
     await attempt(async () => {
       const id = await toUuid(t.id);
-      await createTaskRemote({ id, title: t.title, description: t.description, priority: t.priority, status: t.status, dueDate: t.dueDate });
+      await createTaskRemote({ id, title: t.title, description: t.description, priority: t.priority, status: t.status, dueDate: t.dueDate, dueTime: t.dueTime });
     }, 'tasks');
   }
   for (const r of sessions) await attempt(() => postSession(r), 'sessions');

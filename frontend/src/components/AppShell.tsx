@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../app/AuthContext';
 import MusicPlayer from '../features/audio/MusicPlayer';
 import TimerDock from '../features/productivity/TimerDock';
+import { ProductivityProvider } from '../features/productivity/ProductivityProvider';
 import { Button } from './ui';
 
 export const NAV = [
@@ -20,7 +21,8 @@ export function RequireAuth() {
   const { status, session } = useAuth();
   const loc = useLocation();
   if (status === 'loading') return <main className="auth"><p role="status">Loading…</p></main>;
-  return session ? <AppShell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  // The provider lives inside the logged-in area only, so public pages (reset password, verify email) never remount when the session resolves.
+  return session ? <ProductivityProvider><AppShell /></ProductivityProvider> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
 
 function AppShell() {

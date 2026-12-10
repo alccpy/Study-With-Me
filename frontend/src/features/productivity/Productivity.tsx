@@ -3,7 +3,7 @@ import { Button, Card } from '../../components/ui';
 import { useProductivity } from './ProductivityProvider';
 import { canConfigure, displayMs, formatClock, progress, sessionLabel, MAX_COUNT, MAX_MINUTES, MIN_COUNT, MIN_MINUTES, type Mode, type SessionType } from './timerState';
 import {
-  PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, DESCRIPTION_MAX, TITLE_MAX, isOverdue, localDate, taskProgress, type Task, type TaskErrors, type TaskInput,
+  PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, DESCRIPTION_MAX, TITLE_MAX, isOverdue, localDate, localTime, taskProgress, type Task, type TaskErrors, type TaskInput,
 } from './tasksState';
 
 const MODES: { id: Mode; label: string }[] = [{ id: 'pomodoro', label: 'Pomodoro' }, { id: 'countdown', label: 'Countdown' }, { id: 'stopwatch', label: 'Stopwatch' }];
@@ -56,20 +56,21 @@ function TimerCard() {
       {t.mode === 'countdown' && <div className="settings-row"><NumberField label="Duration (min)" value={t.countdownMin} disabled={!idle} onCommit={p.setCountdown} /></div>}
       {!idle && t.mode !== 'stopwatch' && <p className="muted small">Reset to change the durations.</p>}
       {t.mode === 'pomodoro' && <p className="muted small">Phases switch automatically. When a short and a long break both apply, the long break is taken. The timer finishes after the last session.</p>}
+      {t.mode === 'pomodoro' && t.phase === 'focus' && (t.status === 'RUNNING' || t.status === 'PAUSED') && <p className="muted small">Reset during a focus session saves the time you studied.</p>}
       {t.mode === 'stopwatch' && <p className="muted small">End records the time as a completed session. Reset discards it.</p>}
     </Card>
   );
 }
 
 function TaskForm({ initial, submitLabel, onSubmit, onCancel }: { initial?: Task; submitLabel: string; onSubmit: (i: TaskInput) => TaskErrors; onCancel?: () => void }) {
-  const [v, setV] = useState({ title: initial?.title ?? '', description: initial?.description ?? '', priority: initial?.priority ?? 'medium', dueDate: initial?.dueDate ?? '' });
+  const [v, setV] = useState({ title: initial?.title ?? '', description: initial?.description ?? '', priority: initial?.priority ?? 'medium', dueDate: initial?.dueDate ?? '', dueTime: initial?.dueTime ?? '' });
   const [errors, setErrors] = useState<TaskErrors>({});
   return (
     <form className="task-form" noValidate onSubmit={(e) => {
       e.preventDefault();
-      const errs = onSubmit({ title: v.title, description: v.description, priority: v.priority, dueDate: v.dueDate || null });
+      const errs = onSubmit({ title: v.title, description: v.description, priority: v.priority, dueDate: v.dueDate || null, dueTime: v.dueDate && v.dueTime ? v.dueTime : null });
       setErrors(errs);
-      if (!Object.keys(errs).length && !initial) setV({ title: '', description: '', priority: 'medium', dueDate: '' });
+      if (!Object.keys(errs).length && !initial) setV({ title: '', description: '', priority: 'medium', dueDate: '', dueTime: '' });
     }}>
       <label>Title<input value={v.title} maxLength={TITLE_MAX + 20} aria-invalid={!!errors.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></label>
       {errors.title && <span className="error" role="alert">{errors.title}</span>}
@@ -81,9 +82,11 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel }: { initial?: Task
             {PRIORITIES.map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
           </select>
         </label>
-        <label>Due date (optional)<input type="date" value={v.dueDate} onChange={(e) => setV({ ...v, dueDate: e.target.value })} /></label>
+        <label>Due date (optional)<input type="date" value={v.dueDate} onChange={(e) => setV({ ...v, dueDate: e.target.value, dueTime: e.target.value ? v.dueTime : '' })} /></label>
+        <label>Due time (optional)<input type="time" value={v.dueTime} disabled={!v.dueDate} onChange={(e) => setV({ ...v, dueTime: e.target.value })} /></label>
       </div>
       {errors.dueDate && <span className="error" role="alert">{errors.dueDate}</span>}
+      {errors.dueTime && <span className="error" role="alert">{errors.dueTime}</span>}
       <div className="timer-actions"><Button type="submit">{submitLabel}</Button>{onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}</div>
     </form>
   );
@@ -92,7 +95,7 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel }: { initial?: Task
 function TasksCard() {
   const p = useProductivity();
   const [editing, setEditing] = useState<string | null>(null);
-  const prog = taskProgress(p.tasks), today = localDate(p.now);
+  const prog = taskProgress(p.tasks), today = localDate(p.now), nowTime = localTime(p.now);
   return (
     <Card title="Tasks">
       <div className="bar" role="progressbar" aria-label="Task progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={prog.percent}><div style={{ width: `${prog.percent}%` }} /></div>
@@ -114,7 +117,7 @@ function TasksCard() {
                       {t.description && <p className="muted small task-desc">{t.description}</p>}
                       <p className="small">
                         <span className="chip">{PRIORITY_LABEL[t.priority]}</span>
-                        {t.dueDate && <span className={`chip ${isOverdue(t, today) ? 'chip-over' : ''}`}>{isOverdue(t, today) ? 'Overdue: ' : 'Due '}{t.dueDate}</span>}
+                        {t.dueDate && <span className={`chip ${isOverdue(t, today, nowTime) ? 'chip-over' : ''}`}>{isOverdue(t, today, nowTime) ? 'Overdue: ' : 'Due '}{t.dueDate}{t.dueTime ? ` ${t.dueTime}` : ''}</span>}
                       </p>
                     </div>
                   </div>
@@ -138,7 +141,7 @@ function TasksCard() {
 function HistoryCard() {
   const { history, now } = useProductivity();
   const today = localDate(now);
-  const focusToday = history.filter((r) => r.type === 'focus' && localDate(r.endedAt) === today).length;
+  const focusToday = history.filter((r) => r.type === 'focus' && r.completed && localDate(r.endedAt) === today).length;
   const recent = [...history].reverse().slice(0, 12);
   return (
     <Card title="Study history">

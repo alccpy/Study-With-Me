@@ -89,6 +89,18 @@ const recordId = (type: SessionType, startedAt: number, endedAt: number) => `${t
 export function reset(t: TimerState): TimerState { return initialTimer(t.mode, t.pomodoro, t.countdownMin); }
 
 /**
+ * Reset in the middle of a Pomodoro focus session also saves the time already studied, as an unfinished focus session
+ * (it counts toward total study time). Anything else, or under one second of focus, is simply discarded.
+ */
+export function resetRecording(t: TimerState, now: number): { state: TimerState; record: SessionRecord | null } {
+  const state = reset(t);
+  if (t.mode !== 'pomodoro' || t.phase !== 'focus' || (t.status !== 'RUNNING' && t.status !== 'PAUSED') || t.sessionStartedAt == null) return { state, record: null };
+  const el = Math.min(elapsedMs(t, now), t.durationMs);
+  if (el < 1000) return { state, record: null };
+  return { state, record: { id: recordId('focus', t.sessionStartedAt, now), type: 'focus', startedAt: t.sessionStartedAt, endedAt: now, durationSeconds: Math.floor(el / 1000), completed: false } };
+}
+
+/**
  * End is the stopwatch's way to finish: it freezes the time and records a completed session.
  * (A run shorter than one second is just discarded.) Only ending records a stopwatch.
  */

@@ -90,6 +90,9 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 - Start, pause and reset Pomodoro, countdown and stopwatch tools.
 
 - The stopwatch also has End: only ending a stopwatch records it as a completed session; Reset discards it.
+- Resetting in the middle of a Pomodoro focus session saves the time already studied (as an unfinished focus session) and adds it to total study time. Breaks, the countdown and the stopwatch do not add to total study time.
+- Tasks have an optional due date and, when a date is set, an optional due time.
+- An account must verify its email address (link sent at registration, can be sent again) before it can log in.
 
 - Customize focus, short-break and long-break durations, the total number of sessions, the number of sessions until a short break and the number of sessions until a long break.
 

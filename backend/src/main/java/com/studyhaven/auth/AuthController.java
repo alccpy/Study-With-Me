@@ -31,8 +31,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthDtos.AuthResponse> register(@Valid @RequestBody AuthDtos.RegisterRequest req, HttpServletRequest http) {
-        return withCookie(HttpStatus.CREATED, auth.register(req, http.getRemoteAddr()));
+    public ResponseEntity<AuthDtos.RegisterResponse> register(@Valid @RequestBody AuthDtos.RegisterRequest req, HttpServletRequest http) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(auth.register(req, http.getRemoteAddr()));
     }
 
     @PostMapping("/login")
@@ -63,6 +63,12 @@ public class AuthController {
     public ResponseEntity<Void> reset(@Valid @RequestBody AuthDtos.ResetPasswordRequest req) {
         auth.resetPassword(req.token(), req.password());
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Void> resend(@Valid @RequestBody AuthDtos.ResendRequest req, HttpServletRequest http) {
+        auth.resendVerification(req.email(), http.getRemoteAddr());
+        return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/verify-email")

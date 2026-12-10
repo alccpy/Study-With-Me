@@ -40,7 +40,7 @@ public class AuthService {
     private final String baseUrl;
     private final String dummyHash;
 
-    private final SlidingWindowLimiter loginByIpEmail, loginByEmail, registerByIp, forgotByIp;
+    private final SlidingWindowLimiter loginByIpEmail, loginByEmail, registerByIp, forgotByIp, resendByIp;
 
     public AuthService(AccountRepository accounts, ProfileRepository profiles, SettingsRepository settings,
                        PasswordEncoder encoder, JwtService jwt, TokenService tokens, EmailSender mail, Clock clock,
@@ -52,6 +52,7 @@ public class AuthService {
         this.loginByEmail = new SlidingWindowLimiter(20, Duration.ofMinutes(15), clock);
         this.registerByIp = new SlidingWindowLimiter(10, Duration.ofHours(1), clock);
         this.forgotByIp = new SlidingWindowLimiter(5, Duration.ofHours(1), clock);
+        this.resendByIp = new SlidingWindowLimiter(5, Duration.ofHours(1), clock);
     }
 
     static String normalize(String email) { return email.trim().toLowerCase(Locale.ROOT); }
@@ -63,7 +64,7 @@ public class AuthService {
     }
 
     @Transactional
-    public Session register(AuthDtos.RegisterRequest req, String ip) {
+    public AuthDtos.RegisterResponse register(AuthDtos.RegisterRequest req, String ip) {
         if (!registerByIp.tryAcquire(ip)) throw ApiException.tooMany(registerByIp.retryAfterSeconds(ip));
         String email = normalize(req.email());
         String username = req.username().trim();
@@ -81,7 +82,7 @@ public class AuthService {
             throw ApiException.conflict("CONFLICT", "That email or username is already in use.");
         }
         sendVerification(account);
-        return session(account, username);
+        return new AuthDtos.RegisterResponse(account.getEmail(), true);
     }
 
     @Transactional
@@ -99,6 +100,8 @@ public class AuthService {
         }
         loginByIpEmail.clear(k1);
         UserAccount a = found.get();
+        // Only reached with the right password, so this does not reveal which emails exist.
+        if (!a.isEmailVerified()) throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED", "Verify your email address to log in. Check your inbox for the link.");
         return session(a, profiles.findById(a.getId()).map(UserProfile::getUsername).orElse(""));
     }
 
@@ -107,7 +110,7 @@ public class AuthService {
         if (rawRefresh == null || rawRefresh.isBlank()) throw ApiException.unauthorized("Please sign in again.");
         TokenService.RotationResult r = tokens.rotate(rawRefresh);
         if (r.rotation() == null) throw ApiException.unauthorized("Please sign in again.");
-        UserAccount a = accounts.findById(r.rotation().userId()).filter(UserAccount::isActive).orElseThrow(() -> ApiException.unauthorized("Please sign in again."));
+        UserAccount a = accounts.findById(r.rotation().userId()).filter(UserAccount::isActive).filter(UserAccount::isEmailVerified).orElseThrow(() -> ApiException.unauthorized("Please sign in again."));
         String access = jwt.issue(a.getId());
         String username = profiles.findById(a.getId()).map(UserProfile::getUsername).orElse("");
         return new Session(new AuthDtos.AuthResponse(access, "Bearer", jwt.lifetimeSeconds(), new AuthDtos.AuthUser(a.getId(), a.getEmail(), username, a.isEmailVerified())), r.rotation().rawToken());
@@ -132,6 +135,13 @@ public class AuthService {
         UserAccount a = accounts.findById(userId).orElseThrow(() -> ApiException.badRequest("token", "This link is invalid or has expired."));
         a.setPasswordHash(encoder.encode(newPassword));
         tokens.revokeAll(userId);
+    }
+
+    /** Sends a fresh verification link. Same visible result whether or not the address is registered or already verified. */
+    @Transactional
+    public void resendVerification(String emailRaw, String ip) {
+        if (!resendByIp.tryAcquire(ip)) throw ApiException.tooMany(resendByIp.retryAfterSeconds(ip));
+        accounts.findByEmail(normalize(emailRaw)).filter(UserAccount::isActive).filter(a -> !a.isEmailVerified()).ifPresent(this::sendVerification);
     }
 
     @Transactional

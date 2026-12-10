@@ -12,7 +12,9 @@ interface AuthValue {
   importSummary: ImportSummary | null;
   dismissImportSummary: () => void;
   login: (email: string, password: string) => Promise<void>;
+  /** Creates the account. The user is not signed in until the emailed link has been opened. */
   register: (email: string, username: string, password: string) => Promise<void>;
+  resendVerification: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (token: string, password: string) => Promise<void>;
@@ -53,7 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status, session, importSummary,
     dismissImportSummary: () => setImportSummary(null),
     login: async (email, password) => { const r = await authCall('/auth/login', { email, password }); await establish(r.user); },
-    register: async (email, username, password) => { const r = await authCall('/auth/register', { email, username, password }); await establish(r.user); },
+    register: async (email, username, password) => { await api('/auth/register', { method: 'POST', body: { email, username, password }, auth: false }); },
+    resendVerification: async (email) => { await api('/auth/resend-verification', { method: 'POST', body: { email }, auth: false }); },
     logout: async () => { await logoutRequest(); clear(); },
     forgotPassword: async (email) => { await api('/auth/forgot-password', { method: 'POST', body: { email }, auth: false }); },
     resetPassword: async (token, password) => { await api('/auth/reset-password', { method: 'POST', body: { token, password }, auth: false }); },

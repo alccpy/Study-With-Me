@@ -17,6 +17,9 @@ public final class AuthDtos {
     public record ResetPasswordRequest(@NotBlank @Size(max = 200) String token, @NotBlank @Size(max = 200) String password) {}
     public record VerifyEmailRequest(@NotBlank @Size(max = 200) String token) {}
 
+    public record ResendRequest(@NotBlank @Size(max = 254) String email) {}
+    /** Registering does not sign anyone in: the email address has to be verified first. */
+    public record RegisterResponse(String email, boolean verificationRequired) {}
     public record AuthUser(UUID id, String email, String username, boolean emailVerified) {}
     public record AuthResponse(String accessToken, String tokenType, long expiresIn, AuthUser user) {}
 }

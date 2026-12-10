@@ -41,8 +41,8 @@ Use a modular monolithic Spring Boot application for the initial release. Keep m
 | room_members | id UUID PK; room_id UUID FK; user_id UUID FK; role; joined_at; last_active_at. | Room participation and role. |
 | room_invitations | id UUID PK; room_id; inviter_id; invitee_id; invitation_code; status; expires_at; created_at. | Invitation lifecycle. |
 | room_messages | id UUID PK; room_id; sender_id; message TEXT; created_at. | Room chat history. |
-| tasks | id UUID PK; user_id UUID FK; room_id UUID nullable FK; title; description; priority; status; scope; due_date DATE (a calendar day, not a timestamp); assigned_to nullable (added with shared tasks); completed_at; timestamps. Priority low/medium/high/urgent; status todo/in_progress/done; at most 500 tasks per user. room_id and scope 'room' arrive with shared tasks (Phase 9). | Personal or shared tasks. |
-| study_sessions | id UUID PK; user_id UUID FK; room_id nullable FK; session_type; started_at; ended_at; duration_seconds; completed BOOLEAN; created_at. UNIQUE (user_id, started_at, session_type, ended_at) so a retried upload is ignored. Only completed focus sessions add to total study time. | Study history. |
+| tasks | id UUID PK; user_id UUID FK; room_id UUID nullable FK; title; description; priority; status; scope; due_date DATE plus optional due_time TIME (a wall-clock time on that day in the user's own time zone; needs a due_date); assigned_to nullable (added with shared tasks); completed_at; timestamps. Priority low/medium/high/urgent; status todo/in_progress/done; at most 500 tasks per user. room_id and scope 'room' arrive with shared tasks (Phase 9). | Personal or shared tasks. |
+| study_sessions | id UUID PK; user_id UUID FK; room_id nullable FK; session_type; started_at; ended_at; duration_seconds; completed BOOLEAN; created_at. UNIQUE (user_id, started_at, session_type, ended_at) so a retried upload is ignored. Every focus session adds the time studied to total study time, including one stopped early (completed = false); breaks and the stopwatch do not. | Study history. |
 | shared_timer_sessions | id UUID PK; room_id UUID FK; host_id UUID FK; session_type; status; duration_seconds; started_at; paused_at; ends_at; created_at. | Authoritative shared timer state. |
 | cats | id UUID PK; owner_id UUID FK users, UNIQUE (one cat per user); variant_id SMALLINT FK cat_variants; cat_name; personality; hunger, thirst, energy, happiness, playfulness SMALLINT; current_state; position_data JSONB; last_simulated_at; timestamps. | Cat identity and persistent state. |
 | cat_interactions | id UUID PK; cat_id UUID FK; user_id UUID FK; interaction_type; started_at; ended_at; interaction_data JSONB. | Cat interaction history. |
@@ -106,7 +106,9 @@ Base path: /api/v1
 
 - POST /auth/reset-password (completes the forgot-password flow; revokes all sessions)
 
-- POST /auth/verify-email (completes email verification)
+- POST /auth/verify-email (completes email verification; login is refused until the email is verified)
+
+- POST /auth/resend-verification (sends a new verification link; same answer whether or not the address is registered)
 
 - GET /settings, PATCH /settings (theme, reduced motion and Pomodoro lengths are used by the app)
 

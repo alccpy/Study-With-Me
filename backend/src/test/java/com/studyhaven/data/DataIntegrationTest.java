@@ -44,8 +44,11 @@ class DataIntegrationTest {
 
     JsonNode register(String n) throws Exception {
         String body = "{\"email\":\"" + n + "@x.com\",\"username\":\"user_" + n + "\",\"password\":\"secret123\"}";
-        String res = mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body).with(r -> { r.setRemoteAddr("10.0." + (int) (Math.random() * 250) + ".2"); return r; }))
-            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body).with(r -> { r.setRemoteAddr("10.0." + (int) (Math.random() * 250) + ".2"); return r; }))
+            .andExpect(status().isCreated());
+        jdbc.update("update users set email_verified = true where email = ?", n + "@x.com");   // verification itself is covered in AuthIntegrationTest
+        String res = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"" + n + "@x.com\",\"password\":\"secret123\"}"))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return json.readTree(res);
     }
 
@@ -82,6 +85,18 @@ class DataIntegrationTest {
         send(get("/api/v1/tasks"), ta, null).andExpect(jsonPath("$.length()").value(1));
         send(post("/api/v1/tasks"), tb, body).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ID_TAKEN"));
         send(get("/api/v1/tasks"), tb, null).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test void dueTimeNeedsADateAndIsClearedWithIt() throws Exception {
+        send(post("/api/v1/tasks"), ta, "{\"title\":\"t\",\"dueTime\":\"09:30\"}").andExpect(status().isBadRequest());           // time without a date
+        String id = createTask(ta, "{\"title\":\"Submit form\",\"dueDate\":\"2026-12-20\",\"dueTime\":\"09:30\"}");
+        send(get("/api/v1/tasks"), ta, null).andExpect(jsonPath("$[0].dueDate").value("2026-12-20")).andExpect(jsonPath("$[0].dueTime").value("09:30"));
+        send(patch("/api/v1/tasks/" + id), ta, "{\"dueTime\":\"18:05\"}").andExpect(jsonPath("$.dueTime").value("18:05")).andExpect(jsonPath("$.dueDate").value("2026-12-20"));
+        send(patch("/api/v1/tasks/" + id), ta, "{\"dueTime\":\"\"}").andExpect(jsonPath("$.dueTime").isEmpty()).andExpect(jsonPath("$.dueDate").value("2026-12-20"));
+        send(patch("/api/v1/tasks/" + id), ta, "{\"dueTime\":\"07:00\"}").andExpect(status().isOk());
+        send(patch("/api/v1/tasks/" + id), ta, "{\"dueDate\":\"\"}").andExpect(jsonPath("$.dueDate").isEmpty()).andExpect(jsonPath("$.dueTime").isEmpty());   // clearing the date clears the time
+        for (String bad : new String[] {"24:00", "9:30", "12:60", "noon"})
+            send(patch("/api/v1/tasks/" + id), ta, "{\"dueTime\":\"" + bad + "\"}").andExpect(status().isBadRequest());
     }
 
     @Test void taskValidation() throws Exception {
@@ -129,10 +144,15 @@ class DataIntegrationTest {
         send(post("/api/v1/study-sessions"), ta, body).andExpect(status().isOk());
         assertEquals(1500, totalSeconds(idA));
         assertEquals(1, jdbc.queryForObject("select count(*) from study_sessions", Integer.class));
-        // breaks, unfinished focus and stopwatch do not add to total study time
+        // breaks and the stopwatch do not add to total study time
         send(post("/api/v1/study-sessions"), ta, session("short_break", start.plusSeconds(1600), 300, 300, true)).andExpect(status().isCreated());
-        send(post("/api/v1/study-sessions"), ta, session("focus", start.plusSeconds(2000), 600, 600, false)).andExpect(status().isCreated());
+        send(post("/api/v1/study-sessions"), ta, session("stopwatch", start.plusSeconds(1700), 200, 200, true)).andExpect(status().isCreated());
         assertEquals(1500, totalSeconds(idA));
+        // a focus session stopped early still counts the time actually studied (here 20 of 25 minutes), and so does a later finished one
+        send(post("/api/v1/study-sessions"), ta, session("focus", start.plusSeconds(2000), 1300, 1200, false)).andExpect(status().isCreated());
+        assertEquals(2700, totalSeconds(idA));
+        send(post("/api/v1/study-sessions"), ta, session("focus", start.plusSeconds(2000), 1300, 1200, false)).andExpect(status().isOk());   // a retry adds nothing
+        assertEquals(2700, totalSeconds(idA));
         assertEquals(0, totalSeconds(idB));
     }
 

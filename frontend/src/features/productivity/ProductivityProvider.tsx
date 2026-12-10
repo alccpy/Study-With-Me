@@ -8,7 +8,7 @@ import {
 import { LEGACY, scoped } from '../../services/legacyImport';
 import { newUuid } from '../../services/uuid';
 import {
-  end, normalizeTimer, pause, reset, setCountdown, setMode, setPomodoro, start, tick,
+  end, normalizeTimer, pause, resetRecording, setCountdown, setMode, setPomodoro, start, tick,
   type Mode, type PomodoroSettings, type SessionRecord, type TickEvent, type TimerState,
 } from './timerState';
 import {
@@ -160,7 +160,7 @@ function Inner({ children, uid, signedIn }: { children: ReactNode; uid: string; 
     dismissNotice: () => setNotice(null),
     start: () => { void engine.unlock(); const t = Date.now(); setNow(t); commit(start(timerRef.current, t)); },
     pause: () => { const t = Date.now(); setNow(t); commit(pause(timerRef.current, t)); },
-    reset: () => { setNow(Date.now()); commit(reset(timerRef.current)); },
+    reset: () => { const t = Date.now(); setNow(t); const r = resetRecording(timerRef.current, t); commit(r.state, [], r.record ? [r.record] : []); },
     end: () => { const t = Date.now(); setNow(t); const r = end(timerRef.current, t); commit(r.state, [], r.record ? [r.record] : []); },
     setMode: (m) => commit(setMode(timerRef.current, m)),
     setPomodoro: (p) => {
@@ -173,7 +173,7 @@ function Inner({ children, uid, signedIn }: { children: ReactNode; uid: string; 
       const id = newUuid(), r = createTask(tasksRef.current, i, Date.now(), id);
       if (!Object.keys(r.errors).length) {
         saveTasks(r.list);
-        remote(() => createTaskRemote({ id, title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null }));
+        remote(() => createTaskRemote({ id, title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null, dueTime: i.dueDate && i.dueTime ? i.dueTime : null }));
       }
       return r.errors;
     },
@@ -181,7 +181,7 @@ function Inner({ children, uid, signedIn }: { children: ReactNode; uid: string; 
       const r = updateTask(tasksRef.current, id, i);
       if (!Object.keys(r.errors).length) {
         saveTasks(r.list);
-        remote(() => patchTaskRemote(id, { title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null }));
+        remote(() => patchTaskRemote(id, { title: i.title.trim(), description: (i.description ?? '').trim(), priority: i.priority, dueDate: i.dueDate || null, dueTime: i.dueDate && i.dueTime ? i.dueTime : null }));
       }
       return r.errors;
     },

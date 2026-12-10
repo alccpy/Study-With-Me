@@ -36,7 +36,7 @@ public class StudySessionService {
             insert into study_sessions (id, user_id, session_type, started_at, ended_at, duration_seconds, completed)
             values (?, ?, ?, ?, ?, ?, ?) on conflict (user_id, started_at, session_type, ended_at) do nothing""",
             id, userId, r.sessionType(), Timestamp.from(r.startedAt()), Timestamp.from(r.endedAt()), r.durationSeconds(), r.completed());
-        if (inserted == 1 && r.completed() && "focus".equals(r.sessionType()))
+        if (inserted == 1 && "focus".equals(r.sessionType()))
             jdbc.update("update user_profiles set total_study_seconds = total_study_seconds + ?, updated_at = now() where user_id = ?", r.durationSeconds(), userId);
         UUID storedId = jdbc.queryForObject("select id from study_sessions where user_id = ? and started_at = ? and session_type = ? and ended_at = ?", UUID.class,
             userId, Timestamp.from(r.startedAt()), r.sessionType(), Timestamp.from(r.endedAt()));

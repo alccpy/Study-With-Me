@@ -8,6 +8,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.UUID;
 
 @Entity @Table(name = "tasks")
@@ -20,6 +21,7 @@ public class Task {
     @Column(nullable = false) private String status = "todo";
     @Column(nullable = false) private String scope = "personal";
     @Column(name = "due_date") private LocalDate dueDate;
+    @Column(name = "due_time") private LocalTime dueTime;
     @Column(name = "completed_at") private Instant completedAt;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -41,6 +43,8 @@ public class Task {
     public String getStatus() { return status; }
     public LocalDate getDueDate() { return dueDate; }
     public void setDueDate(LocalDate v) { dueDate = v; }
+    public LocalTime getDueTime() { return dueTime; }
+    public void setDueTime(LocalTime v) { dueTime = v; }
     public Instant getCompletedAt() { return completedAt; }
     public Instant getCreatedAt() { return createdAt; }
 
