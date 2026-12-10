@@ -1,1 +1,1 @@
-{"root":["./src/main.tsx","./src/app/App.tsx","./src/hooks/useStartupChecks.ts","./src/services/api.ts","./src/services/wasm.ts"],"version":"5.6.3"}
+{"root":["./src/main.tsx","./src/app/App.tsx","./src/app/AuthContext.tsx","./src/app/SettingsContext.tsx","./src/components/AppShell.tsx","./src/components/ui.tsx","./src/features/auth/validation.test.ts","./src/features/auth/validation.ts","./src/hooks/useStartupChecks.ts","./src/pages/Auth.tsx","./src/pages/Sections.tsx","./src/services/api.ts","./src/services/wasm.ts"],"version":"5.6.3"}

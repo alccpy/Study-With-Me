@@ -19,7 +19,7 @@ Source of truth: the six documents in [`docs/`](docs/). This repository is the *
 5. WebAssembly (optional until Phase 4): install the Emscripten SDK, then `cd frontend && npm run build:wasm`.
    Native C++ tests: `cmake -S game-engine -B game-engine/build && cmake --build game-engine/build && ctest --test-dir game-engine/build`.
 
-The frontend home page shows the status of the backend, the database connection and the WASM engine.
+The application shell (Phase 2) is at http://localhost:5173. Sign-in is a placeholder until Phase 8; the foundation checks (backend, database, WASM) are at `/status`.
 
 ## Deploy
 
@@ -27,4 +27,4 @@ The frontend home page shows the status of the backend, the database connection 
 - **Render**: create a Blueprint from `render.yaml` (Docker web service + PostgreSQL). Set `CORS_ALLOWED_ORIGINS` to the Netlify site URL.
 
 ## Next
-Phase 2: UI foundation (layout, navigation, authentication screens, theme, routing).
+Phase 3: 3D study environment (Three.js room, camera, player model, movement, collision, furniture, interactions, lighting).
