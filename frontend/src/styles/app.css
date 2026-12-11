@@ -217,3 +217,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 /* Room full screen: the room covers the page; the music player (z 20), timer and notices (z 20-30) stay above it. */
 :root[data-room-full] .room { position: fixed; inset: 0; height: auto; min-height: 0; border-radius: 0; z-index: 10; }
 .recovery-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 22px; letter-spacing: 1px; font-weight: 700; text-align: center; padding: 12px; margin: 8px 0; background: var(--surface-2); border-radius: 10px; user-select: all; }
+
+.room-extras.in-full { display: none; }
+.room-extras.in-full.open { display: block; position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); overflow-y: auto; z-index: 15; background: var(--bg, var(--surface-2)); padding: 12px; box-shadow: -4px 0 16px rgba(0,0,0,.35); }
+.room-extras-close { float: right; }

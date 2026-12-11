@@ -137,8 +137,9 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
 
   // Full screen: the room fills the screen and the music player, timer and notices stay on top of it. Esc or the button brings the page back.
   const [full, setFull] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const setFullScreen = useCallback((on: boolean) => {
-    setFull(on);
+    setFull(on); setToolsOpen(false);
     if (on) void document.documentElement.requestFullscreen?.().catch(() => undefined);   // if the browser refuses, the room still fills the window
     else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   }, []);
@@ -161,9 +162,11 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   const near = !!cat?.nearCat;
 
   return (
+    <div className="room-wrap">
     <div className="room">
       <canvas ref={canvas} className="room-canvas" aria-label="3D study room. Move with W A S D or the arrow keys, interact with E." />
       <div className="room-panel">
+        {full && roomId && <button type="button" className="btn btn-secondary" aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>{toolsOpen ? 'Hide room tools' : 'Room tools'}</button>}
         <button type="button" className="btn btn-secondary" aria-pressed={full} onClick={() => setFullScreen(!full)}>{full ? 'Exit full screen (Esc)' : '⛶ Full screen'}</button>
         <label>Lighting
           <select value={mood} onChange={(e) => { const m = e.target.value as Mood; setMood(m); engine.current?.setMood(m); }}>
@@ -211,16 +214,6 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
           )}
         </details>
       </div>
-      {roomId && (
-        <section className="live-panel" aria-label="People in this room">
-          <b>{CONN_TEXT[conn]}</b>
-          <ul>
-            <li>You · {STATUS_LABEL[myStatus]}</li>
-            {[...players.values()].map((p) => <li key={p.id}>{p.displayName} · {STATUS_LABEL[p.status]}</li>)}
-          </ul>
-        </section>
-      )}
-      {roomId && <RoomTools roomId={roomId} me={uid} conn={conn} bus={bus} />}
       <div className="cat-bar" role="group" aria-label="Cat actions">
         <span className="cat-state">{cat ? `${cat.name}: ${STATE_LABEL[cat.state]}` : 'Cat'}</span>
         <button className="btn btn-secondary" disabled={!near && !cat?.nearOther} onClick={() => engine.current?.petCat()}>{!near && cat?.nearOther ? `Pet ${cat.nearOther} (1)` : 'Pet (1)'}</button>
@@ -241,6 +234,23 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
       </div>
       {nearby && <button className="btn btn-primary room-prompt" onClick={() => engine.current?.interact()}>[E] {nearby.label}</button>}
       <p className="room-msg" role="status">{msg}</p>
+    </div>
+    {roomId && (
+      // Under the room in the page (so the page scrolls to it); in full screen it becomes a drawer over the room, opened with the "Room tools" button.
+      <div className={`room-extras${full ? ' in-full' : ''}${toolsOpen ? ' open' : ''}`}>
+        {full && <button type="button" className="btn btn-secondary room-extras-close" onClick={() => setToolsOpen(false)}>Close</button>}
+        {roomId && (
+          <section className="live-panel" aria-label="People in this room">
+            <b>{CONN_TEXT[conn]}</b>
+            <ul>
+              <li>You · {STATUS_LABEL[myStatus]}</li>
+              {[...players.values()].map((p) => <li key={p.id}>{p.displayName} · {STATUS_LABEL[p.status]}</li>)}
+            </ul>
+          </section>
+        )}
+        {roomId && <RoomTools roomId={roomId} me={uid} conn={conn} bus={bus} />}
+      </div>
+    )}
     </div>
   );
 }
