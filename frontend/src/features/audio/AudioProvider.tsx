@@ -6,6 +6,7 @@ import { newUuid } from '../../services/uuid';
 import { cachePresets, fromDto, loadCachedPresets, mergeServer, presetsImportedKey, toBody } from './presetSync';
 import { AudioEngine } from './audioEngine';
 import { LofiPlayer } from './lofiPlayer';
+import { MediaWindows, type MediaKind } from './mediaWindows';
 import {
   addPreset, deletePreset, normalizeMixer, normalizePresets, presetFromMixer, silenced, validatePresetName,
   type NameError, type Preset,
@@ -24,8 +25,10 @@ function load(): { mixer: unknown; presets: Preset[] } {
 interface Ctx {
   engine: AudioEngine; lofi: LofiPlayer; presets: Preset[];
   savePreset: (name: string) => NameError; removePreset: (name: string) => void;
-  /** Stops ambient sound and Lofi while a YouTube/Spotify pop-up is open; releaseMedia() brings back what was playing. */
-  holdMedia: () => void; releaseMedia: () => void;
+  /** Opens the real YouTube / Spotify site in its own window. Ambient sound and Lofi pause while any such window is open. False if the browser blocked the pop-up. */
+  openMediaWindow: (kind: MediaKind) => boolean;
+  /** Which of the two windows are open right now. */
+  mediaOpen: MediaKind[];
 }
 const AudioCtx = createContext<Ctx | null>(null);
 
@@ -106,19 +109,30 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     if (gone?.id && !gone.pending) void deletePresetRemote(gone.id).catch(() => { /* it comes back at the next load if the server could not be reached */ });
   }, [presets, uid]);
   const holding = useRef(false), lofiWasPlaying = useRef(false);
-  const holdMedia = useCallback(() => {
+  const [mediaOpen, setMediaOpen] = useState<MediaKind[]>([]);
+  const hold = useCallback(() => {
     if (holding.current) return;
     holding.current = true; lofiWasPlaying.current = lofi.getSnapshot().state === 'playing';
     lofi.pause(); engine.hold();
   }, [engine, lofi]);
-  const releaseMedia = useCallback(() => {
+  const release = useCallback(() => {
     if (!holding.current) return;
     holding.current = false; engine.release();
     if (lofiWasPlaying.current) void lofi.play();
     lofiWasPlaying.current = false;
   }, [engine, lofi]);
+  // The windows belong to YouTube / Spotify, so they live on until the user closes them, wherever they are in the game.
+  const windows = useMemo(() => new MediaWindows((u, n, f) => window.open(u, n, f), (open) => {
+    setMediaOpen(open);
+    if (open.length) hold(); else release();
+  }), [hold, release]);
+  useEffect(() => {
+    const t = window.setInterval(() => windows.poll(), 1000);
+    return () => { window.clearInterval(t); release(); };
+  }, [windows, release]);
+  const openMediaWindow = useCallback((kind: MediaKind) => windows.launch(kind), [windows]);
 
-  const value = useMemo(() => ({ engine, lofi, presets, savePreset, removePreset, holdMedia, releaseMedia }), [engine, lofi, presets, savePreset, removePreset, holdMedia, releaseMedia]);
+  const value = useMemo(() => ({ engine, lofi, presets, savePreset, removePreset, openMediaWindow, mediaOpen }), [engine, lofi, presets, savePreset, removePreset, openMediaWindow, mediaOpen]);
   return <AudioCtx.Provider value={value}>{children}</AudioCtx.Provider>;
 }
 

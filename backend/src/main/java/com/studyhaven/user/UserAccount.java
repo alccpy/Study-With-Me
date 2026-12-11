@@ -22,7 +22,7 @@ public class UserAccount {
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
     protected UserAccount() {}
-    public UserAccount(UUID id, String email, String passwordHash) { this.id = id; this.email = email; this.passwordHash = passwordHash; }
+    public UserAccount(UUID id, String email, String passwordHash) { this.id = id; this.email = email; this.passwordHash = passwordHash; this.emailVerified = true; }
 
     @PrePersist void onCreate() { createdAt = Instant.now(); updatedAt = createdAt; }
     @PreUpdate void onUpdate() { updatedAt = Instant.now(); }

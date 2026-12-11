@@ -62,7 +62,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
 
 /**
  * Floating player for the built-in Lofi playlist. It can minimise to a pill and keep playing.
- * YouTube and Spotify are not here: they open in a pop-up from the Study Room (see MediaDialog).
+ * YouTube and Spotify are not here: they open in their own browser window from the Study Room (see mediaWindows).
  */
 export default function MusicPlayer() {
   const { engine, snap } = useAudio();

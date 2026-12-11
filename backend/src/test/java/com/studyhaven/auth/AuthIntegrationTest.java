@@ -39,7 +39,6 @@ class AuthIntegrationTest {
 
     static class Outbox implements EmailSender {
         final List<String[]> sent = new ArrayList<>();
-        public void sendVerification(String to, String link) { sent.add(new String[] {"verify", to, link}); }
         public void sendPasswordReset(String to, String link) { sent.add(new String[] {"reset", to, link}); }
         String lastToken() { String l = sent.get(sent.size() - 1)[2]; return l.substring(l.indexOf("token=") + 6); }
     }
@@ -67,11 +66,10 @@ class AuthIntegrationTest {
         return mvc.perform(jsonPost("/api/v1/auth/register", "{\"email\":\"" + email + "\",\"username\":\"" + username + "\",\"password\":\"" + password + "\"}")).andReturn();
     }
 
-    /** Registers, verifies the email through the emailed token, then logs in. Returns the login response (access token + refresh cookie). */
+    /** Registers, then logs in. Returns the login response (access token + refresh cookie). */
     MvcResult signUp(String email, String username, String password) throws Exception {
         MvcResult r = register(email, username, password);
         assertEquals(201, r.getResponse().getStatus());
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"" + outbox.lastToken() + "\"}")).andExpect(status().isNoContent());
         return mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}")).andExpect(status().isOk()).andReturn();
     }
 
@@ -83,52 +81,29 @@ class AuthIntegrationTest {
         return post("/api/v1/auth/refresh").cookie(c).header("X-Requested-With", "fetch");
     }
 
-    @Test void registerDoesNotLogInAndLoginNeedsVerifiedEmail() throws Exception {
+    @Test void registerThenLoginWorksWithNoEmailStep() throws Exception {
         String u = uniq();
         MvcResult r = register("Ann." + u + "@Example.com", "ann_" + u, "secret123");
         assertEquals(201, r.getResponse().getStatus());
-        assertEquals(null, refreshCookie(r));                       // no session yet
+        assertEquals(null, refreshCookie(r));                       // register itself does not sign in
         assertEquals(false, body(r).has("accessToken"));
-        assertEquals(true, body(r).get("verificationRequired").asBoolean());
-        assertEquals(1, outbox.sent.size());
+        assertEquals(false, body(r).get("verificationRequired").asBoolean());
+        assertEquals(0, outbox.sent.size());                        // nothing is emailed
         String login = "{\"email\":\"ANN." + u + "@example.com\",\"password\":\"secret123\"}";
-        mvc.perform(jsonPost("/api/v1/auth/login", login)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
-        // a wrong password must not reveal that the account is unverified
         mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"ann." + u + "@example.com\",\"password\":\"wrong12345\"}")).andExpect(status().isUnauthorized());
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"" + outbox.lastToken() + "\"}")).andExpect(status().isNoContent());
         MvcResult in = mvc.perform(jsonPost("/api/v1/auth/login", login)).andExpect(status().isOk()).andReturn();
         assertEquals("ann." + u + "@example.com", body(in).at("/user/email").asText());   // stored lower-case
         Cookie c = refreshCookie(in);
         assertNotNull(c); assertTrue(c.isHttpOnly()); assertEquals("/api/v1/auth", c.getPath());
+        mvc.perform(refreshWith(c)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + body(in).get("accessToken").asText()))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("ann_" + u)).andExpect(jsonPath("$.emailVerified").value(true))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("ann_" + u))
             .andExpect(jsonPath("$.passwordHash").doesNotExist());
     }
 
-    @Test void resendVerificationSendsOnlyToUnverifiedAccountsAndLooksTheSameForOthers() throws Exception {
-        String u = uniq();
-        register("rv" + u + "@x.com", "rv_" + u, "secret123");
-        outbox.sent.clear();
-        mvc.perform(jsonPost("/api/v1/auth/resend-verification", "{\"email\":\"nobody" + u + "@x.com\"}")).andExpect(status().isAccepted());
-        assertEquals(0, outbox.sent.size());
-        mvc.perform(jsonPost("/api/v1/auth/resend-verification", "{\"email\":\"rv" + u + "@x.com\"}")).andExpect(status().isAccepted());
-        assertEquals(1, outbox.sent.size());
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"" + outbox.lastToken() + "\"}")).andExpect(status().isNoContent());
-        outbox.sent.clear();
-        mvc.perform(jsonPost("/api/v1/auth/resend-verification", "{\"email\":\"rv" + u + "@x.com\"}")).andExpect(status().isAccepted());
-        assertEquals(0, outbox.sent.size());   // already verified: nothing is sent, same answer
-    }
-
-    @Test void resendIsRateLimited() throws Exception {
-        for (int i = 0; i < 5; i++) mvc.perform(post("/api/v1/auth/resend-verification").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"a@x.com\"}").with(r -> { r.setRemoteAddr("8.8.8.8"); return r; })).andExpect(status().isAccepted());
-        mvc.perform(post("/api/v1/auth/resend-verification").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"a@x.com\"}").with(r -> { r.setRemoteAddr("8.8.8.8"); return r; })).andExpect(status().isTooManyRequests());
-    }
-
-    @Test void unverifiedAccountCannotRefresh() throws Exception {
-        String u = uniq();
-        Cookie c = refreshCookie(signUp("uv" + u + "@x.com", "uv_" + u, "secret123"));
-        jdbc.update("update users set email_verified = false");
-        mvc.perform(refreshWith(c)).andExpect(status().isUnauthorized());
+    @Test void theOldVerificationEndpointsAreGone() throws Exception {
+        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"x\"}")).andExpect(status().is4xxClientError());
+        mvc.perform(jsonPost("/api/v1/auth/resend-verification", "{\"email\":\"a@x.com\"}")).andExpect(status().is4xxClientError());
     }
 
     @Test void duplicateEmailAndUsernameAreConflicts() throws Exception {
@@ -204,16 +179,6 @@ class AuthIntegrationTest {
 
     @Test void refreshWithoutCookieIs401() throws Exception {
         mvc.perform(post("/api/v1/auth/refresh").header("X-Requested-With", "fetch")).andExpect(status().isUnauthorized());
-    }
-
-    @Test void verificationLinkWorksOnceAndGarbageIsRejected() throws Exception {
-        String u = uniq();
-        register("v" + u + "@x.com", "v_" + u, "secret123");
-        String token = outbox.lastToken();
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"" + token + "\"}")).andExpect(status().isNoContent());
-        assertEquals(true, jdbc.queryForObject("select email_verified from users where email = ?", Boolean.class, "v" + u + "@x.com"));
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"" + token + "\"}")).andExpect(status().isBadRequest());   // single use
-        mvc.perform(jsonPost("/api/v1/auth/verify-email", "{\"token\":\"garbage\"}")).andExpect(status().isBadRequest());
     }
 
     @Test void forgotPasswordIsUniformAndResetWorks() throws Exception {

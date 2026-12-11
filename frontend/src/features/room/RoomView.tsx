@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../app/AuthContext';
 import { useSettings } from '../../app/SettingsContext';
 import { useAudio } from '../audio/AudioProvider';
-import MediaDialog, { type MediaKind } from '../audio/MediaDialog';
+import { MEDIA_SITES, type MediaKind } from '../audio/mediaWindows';
 import { BREEDS, CAT_VARIANTS, colorsFor, findVariant } from '../cat/variants';
 import type { Needs } from '../cat/catSim';
 import { useProductivity } from '../productivity/ProductivityProvider';
@@ -34,11 +34,9 @@ const STATUS_LABEL: Record<string, string> = { idle: 'here', focus: 'focusing', 
 
 /** roomId is a shared room to join live; without it this is your personal room. */
 export default function RoomView({ roomId = null, onRemoved }: { roomId?: string | null; onRemoved?: () => void }) {
-  const { holdMedia, releaseMedia } = useAudio();
-  const [media, setMedia] = useState<MediaKind | null>(null);
-  const openMedia = (k: MediaKind) => { holdMedia(); setMedia(k); };
-  const closeMedia = () => { setMedia(null); releaseMedia(); };
-  useEffect(() => releaseMedia, [releaseMedia]);   // leaving the room with a pop-up open brings the sound back
+  const { openMediaWindow, mediaOpen } = useAudio();
+  const [mediaBlocked, setMediaBlocked] = useState<MediaKind | null>(null);
+  const openMedia = (k: MediaKind) => setMediaBlocked(openMediaWindow(k) ? null : k);
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<RoomEngine | null>(null);
   const { reducedMotion } = useSettings();
@@ -212,10 +210,14 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
       </div>
       <p className="room-help">Move: W A S D or arrows · Interact: E</p>
       <div className="media-bar" role="group" aria-label="Music services">
-        <button type="button" className="btn btn-secondary" aria-label="Open YouTube" onClick={() => openMedia('youtube')}>📺 YouTube</button>
-        <button type="button" className="btn btn-secondary" aria-label="Open Spotify" onClick={() => openMedia('spotify')}>🎧 Spotify</button>
+        {(['youtube', 'spotify'] as MediaKind[]).map((k) => (
+          <button key={k} type="button" className="btn btn-secondary" aria-pressed={mediaOpen.includes(k)} aria-label={`Open ${MEDIA_SITES[k].name} in a new window`} onClick={() => openMedia(k)}>
+            {k === 'youtube' ? '📺' : '🎧'} {MEDIA_SITES[k].name}{mediaOpen.includes(k) ? ' (open)' : ''}
+          </button>
+        ))}
+        {mediaOpen.length > 0 && <span className="muted small">Game sound is paused until you close the window.</span>}
+        {mediaBlocked && <span className="error small" role="alert">Your browser blocked the {MEDIA_SITES[mediaBlocked].name} window. Allow pop-ups for this site and try again.</span>}
       </div>
-      {media && <MediaDialog kind={media} onClose={closeMedia} />}
       {nearby && <button className="btn btn-primary room-prompt" onClick={() => engine.current?.interact()}>[E] {nearby.label}</button>}
       <p className="room-msg" role="status">{msg}</p>
     </div>

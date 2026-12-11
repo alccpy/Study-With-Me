@@ -14,11 +14,9 @@ interface AuthValue {
   login: (email: string, password: string) => Promise<void>;
   /** Creates the account. The user is not signed in until the emailed link has been opened. */
   register: (email: string, username: string, password: string) => Promise<void>;
-  resendVerification: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (token: string, password: string) => Promise<void>;
-  verifyEmail: (token: string) => Promise<void>;
 }
 
 const Ctx = createContext<AuthValue | null>(null);
@@ -55,12 +53,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status, session, importSummary,
     dismissImportSummary: () => setImportSummary(null),
     login: async (email, password) => { const r = await authCall('/auth/login', { email, password }); await establish(r.user); },
-    register: async (email, username, password) => { await api('/auth/register', { method: 'POST', body: { email, username, password }, auth: false }); },
-    resendVerification: async (email) => { await api('/auth/resend-verification', { method: 'POST', body: { email }, auth: false }); },
+    register: async (email, username, password) => {
+      await api('/auth/register', { method: 'POST', body: { email, username, password }, auth: false });
+      const r = await authCall('/auth/login', { email, password });   // no email step: straight into the game
+      await establish(r.user);
+    },
     logout: async () => { await logoutRequest(); clear(); },
     forgotPassword: async (email) => { await api('/auth/forgot-password', { method: 'POST', body: { email }, auth: false }); },
     resetPassword: async (token, password) => { await api('/auth/reset-password', { method: 'POST', body: { token, password }, auth: false }); },
-    verifyEmail: async (token) => { await api('/auth/verify-email', { method: 'POST', body: { token }, auth: false }); },
   }), [status, session, importSummary, establish, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

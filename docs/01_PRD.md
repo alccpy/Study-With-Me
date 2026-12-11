@@ -83,7 +83,7 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 
 - Provide supported playback controls and a minimized player for the built-in Lofi playlists, with shuffle play.
 
-- YouTube and Spotify open in a pop-up from icons in the Study Room. While the pop-up is open, ambient sound and Lofi stop; when it is closed they continue.
+- YouTube and Spotify open in a separate browser window (the real youtube.com / open.spotify.com home page, where the user signs in and plays their own things) from buttons in the Study Room. The window keeps playing while the in-game player is minimised and stops only when it is closed. While it is open, ambient sound and Lofi pause; when it is closed they continue.
 
 ### 2.5 Productivity timers — Must have
 

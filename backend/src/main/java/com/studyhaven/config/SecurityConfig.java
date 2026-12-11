@@ -38,7 +38,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/health", "/actuator/health").permitAll()
                 .requestMatchers("/ws/**").permitAll()   // the handshake is open; the token is checked on the STOMP CONNECT frame
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
-                    "/api/v1/auth/forgot-password", "/api/v1/auth/resend-verification", "/api/v1/auth/reset-password", "/api/v1/auth/verify-email").permitAll()
+                    "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
             .addFilterAfter(new com.studyhaven.security.ApiRateLimitFilter(clock.getIfAvailable(java.time.Clock::systemUTC), userPerMinute, addressPerMinute), org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)

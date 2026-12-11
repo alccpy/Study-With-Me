@@ -65,18 +65,6 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/resend-verification")
-    public ResponseEntity<Void> resend(@Valid @RequestBody AuthDtos.ResendRequest req, HttpServletRequest http) {
-        auth.resendVerification(req.email(), http.getRemoteAddr());
-        return ResponseEntity.accepted().build();
-    }
-
-    @PostMapping("/verify-email")
-    public ResponseEntity<Void> verify(@Valid @RequestBody AuthDtos.VerifyEmailRequest req) {
-        auth.verifyEmail(req.token());
-        return ResponseEntity.noContent().build();
-    }
-
     /** The cookie is sent automatically by browsers, so these two endpoints demand a header a cross-site form cannot set, and a known Origin. */
     private void requireCookieGuards(HttpServletRequest http) {
         if (http.getHeader("X-Requested-With") == null) throw ApiException.forbidden("Missing required header.");

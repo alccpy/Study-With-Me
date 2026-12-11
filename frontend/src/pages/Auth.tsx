@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, useAuth } from '../app/AuthContext';
 import { Button, Card, TextField } from '../components/ui';
@@ -32,20 +32,17 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<{ email: FieldError; password: FieldError }>({ email: null, password: null });
   const [problem, setProblem] = useState<string | null>(null);
-  const [unverified, setUnverified] = useState(false);
-  const [resent, setResent] = useState(false);
-  const { resendVerification } = useAuth();
   const [busy, setBusy] = useState(false);
   if (status === 'loading') return <Splash />;
   if (status === 'authed') return <Navigate to={from} replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const next = { email: validateEmail(email), password: validatePassword(password) };
-    setErr(next); setProblem(null); setUnverified(false); setResent(false);
+    setErr(next); setProblem(null);
     if (next.email || next.password) return;
     setBusy(true);
     try { await login(email.trim(), password); nav(from, { replace: true }); }
-    catch (x) { setProblem(formError(x)); setUnverified(x instanceof ApiError && x.code === 'EMAIL_NOT_VERIFIED'); }
+    catch (x) { setProblem(formError(x)); }
     finally { setBusy(false); }
   };
   return (
@@ -54,9 +51,6 @@ export function Login() {
         <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={err.email} />
         <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={err.password} />
         {problem && <p className="field-error" role="alert">{problem}</p>}
-        {unverified && (resent
-          ? <p role="status">A new verification link has been sent if the address needs one.</p>
-          : <p><button type="button" className="link" onClick={() => { setResent(true); void resendVerification(email.trim()).catch(() => setResent(false)); }}>Send the verification email again</button></p>)}
         <Button type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</Button>
       </form>
       <p><Link to="/register">Create an account</Link> · <Link to="/forgot-password">Forgot password?</Link></p>
@@ -65,9 +59,7 @@ export function Login() {
 }
 
 export function Register() {
-  const { status, register, resendVerification } = useAuth();
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const [resent, setResent] = useState(false);
+  const { status, register } = useAuth();
   const [f, setF] = useState({ email: '', username: '', password: '' });
   const [err, setErr] = useState<Record<string, FieldError>>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -81,7 +73,7 @@ export function Register() {
     setErr(next); setProblem(null);
     if (next.email || next.username || next.password) return;
     setBusy(true);
-    try { await register(f.email.trim(), f.username.trim(), f.password); setSentTo(f.email.trim()); }
+    try { await register(f.email.trim(), f.username.trim(), f.password); }
     catch (x) {
       if (x instanceof ApiError && x.code === 'EMAIL_TAKEN') setErr({ ...next, email: x.message });
       else if (x instanceof ApiError && x.code === 'USERNAME_TAKEN') setErr({ ...next, username: x.message });
@@ -89,15 +81,6 @@ export function Register() {
       else setProblem(formError(x));
     } finally { setBusy(false); }
   };
-  if (sentTo) return (
-    <AuthLayout title="Check your email">
-      <p role="status">We sent a verification link to <strong>{sentTo}</strong>. Open it to activate your account, then log in.</p>
-      {resent
-        ? <p role="status">Sent again, if the address still needs verifying.</p>
-        : <p><button type="button" className="link" onClick={() => { setResent(true); void resendVerification(sentTo).catch(() => setResent(false)); }}>Send the email again</button></p>}
-      <p><Link to="/login">Go to log in</Link></p>
-    </AuthLayout>
-  );
   return (
     <AuthLayout title="Create your account">
       <form onSubmit={submit} noValidate>
@@ -176,31 +159,6 @@ export function ResetPassword() {
             <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</Button>
           </form>
         )}
-    </AuthLayout>
-  );
-}
-
-/** One request per token for the life of the page. The provider tree remounts when the signed-in user changes, and the link works only once. */
-const verifications = new Map<string, Promise<void>>();
-
-/** Opened from the link in the verification email: /verify-email?token=... */
-export function VerifyEmail() {
-  const { verifyEmail } = useAuth();
-  const token = useSearchParams()[0].get('token') ?? '';
-  const [state, setState] = useState<'working' | 'ok' | 'failed'>(token ? 'working' : 'failed');
-  useEffect(() => {
-    if (!token) return;
-    let live = true;
-    let p = verifications.get(token);
-    if (!p) { p = verifyEmail(token); verifications.set(token, p); }
-    p.then(() => { if (live) setState('ok'); }, () => { if (live) setState('failed'); });
-    return () => { live = false; };
-  }, [token, verifyEmail]);
-  return (
-    <AuthLayout title="Verify your email">
-      {state === 'working' && <p role="status">Checking your link…</p>}
-      {state === 'ok' && <p role="status">Your email is verified. <Link to="/login">Log in</Link></p>}
-      {state === 'failed' && <p role="alert">This link is invalid or has expired.</p>}
     </AuthLayout>
   );
 }

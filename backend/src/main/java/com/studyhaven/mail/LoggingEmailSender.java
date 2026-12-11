@@ -18,6 +18,5 @@ public class LoggingEmailSender implements EmailSender {
     @PostConstruct
     void warn() { log.warn("Email mode is 'log': account emails are written to this log and not delivered. Configure a real provider before launch."); }
 
-    @Override public void sendVerification(String toEmail, String link) { log.info("[email] To: {} | Verify your Study Haven email: {}", toEmail, link); }
     @Override public void sendPasswordReset(String toEmail, String link) { log.info("[email] To: {} | Reset your Study Haven password: {}", toEmail, link); }
 }
