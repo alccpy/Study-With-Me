@@ -78,7 +78,7 @@ export class LiveRoom {
 
   constructor(private roomId: string, private h: LiveHandlers) {
     this.client = new Client({
-      brokerURL: wsUrl(), reconnectDelay: 3000, heartbeatIncoming: 10000, heartbeatOutgoing: 10000,
+      brokerURL: wsUrl(), reconnectDelay: 3000, heartbeatIncoming: 25000, heartbeatOutgoing: 25000,
       beforeConnect: async () => {
         const t = await freshAccessToken();
         if (!t) { this.close(); return; }

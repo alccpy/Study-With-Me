@@ -363,3 +363,7 @@ Each event should include an event ID, event type, room ID when applicable, send
 - `POST /auth/recovery-code` `{password}` (signed in): makes a new code that replaces the old one; needed for accounts made before codes existed.
 - Whoever holds the code can reset the password, and a lost code with a forgotten password means the account cannot be recovered (the email reset still exists but only logs its link until a real provider is set up).
 
+
+## Phase 12d: presence heartbeats
+
+- The WebSocket broker and the game both send STOMP heartbeats every 25 seconds. A connection that goes silent (a laptop asleep, wifi gone) is closed by the server after about three missed beats (roughly 75 to 90 seconds), which removes the person from the room's "here" list. Before this, only a clean disconnect did.
