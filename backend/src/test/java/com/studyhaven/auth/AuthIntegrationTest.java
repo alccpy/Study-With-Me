@@ -87,7 +87,7 @@ class AuthIntegrationTest {
         assertEquals(201, r.getResponse().getStatus());
         assertEquals(null, refreshCookie(r));                       // register itself does not sign in
         assertEquals(false, body(r).has("accessToken"));
-        assertEquals(false, body(r).get("verificationRequired").asBoolean());
+        assertTrue(body(r).get("recoveryCode").asText().matches("[A-Z2-9]{4}(-[A-Z2-9]{4}){3}"));
         assertEquals(0, outbox.sent.size());                        // nothing is emailed
         String login = "{\"email\":\"ANN." + u + "@example.com\",\"password\":\"secret123\"}";
         mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"ann." + u + "@example.com\",\"password\":\"wrong12345\"}")).andExpect(status().isUnauthorized());
@@ -99,6 +99,77 @@ class AuthIntegrationTest {
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + body(in).get("accessToken").asText()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("ann_" + u))
             .andExpect(jsonPath("$.passwordHash").doesNotExist());
+    }
+
+    // ---- recovery codes (password reset without email) ----
+
+    String registerWithCode(String email, String username, String password) throws Exception {
+        MvcResult r = register(email, username, password);
+        assertEquals(201, r.getResponse().getStatus());
+        return body(r).get("recoveryCode").asText();
+    }
+
+    MvcResult recover(String username, String code, String password, String ip) throws Exception {
+        return mvc.perform(post("/api/v1/auth/recover").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"" + username + "\",\"code\":\"" + code + "\",\"password\":\"" + password + "\"}")
+            .with(r -> { r.setRemoteAddr(ip); return r; })).andReturn();
+    }
+
+    @Test void aRecoveryCodeResetsThePasswordOnceAndGivesBackANewCode() throws Exception {
+        String u = uniq(), user = "rc_" + u, email = "rc" + u + "@x.com";
+        String code = registerWithCode(email, user, "secret123");
+        Cookie c = refreshCookie(mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"" + email + "\",\"password\":\"secret123\"}")).andReturn());
+        // typed in lower case and without the dashes still works
+        MvcResult r = recover(user.toUpperCase(), code.toLowerCase().replace("-", " "), "newpass456", "10.1.1.1");
+        assertEquals(200, r.getResponse().getStatus());
+        String fresh = body(r).get("recoveryCode").asText();
+        assertTrue(!fresh.equals(code));
+        mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"" + email + "\",\"password\":\"secret123\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"" + email + "\",\"password\":\"newpass456\"}")).andExpect(status().isOk());
+        mvc.perform(refreshWith(c)).andExpect(status().isUnauthorized());                       // old sessions are signed out
+        assertEquals(400, recover(user, code, "another789", "10.1.1.2").getResponse().getStatus());   // the old code is spent
+        assertEquals(200, recover(user, fresh, "another789", "10.1.1.3").getResponse().getStatus());   // the new one works
+    }
+
+    @Test void wrongCodesUnknownNamesAndAccountsWithoutACodeAllLookTheSame() throws Exception {
+        String u = uniq(), user = "rd_" + u;
+        String code = registerWithCode("rd" + u + "@x.com", user, "secret123");
+        String wrong = code.startsWith("AAAA") ? "BBBB-BBBB-BBBB-BBBB" : "AAAA-AAAA-AAAA-AAAA";
+        MvcResult a = recover(user, wrong, "newpass456", "10.2.1.1");
+        MvcResult b = recover("nobody_" + u, wrong, "newpass456", "10.2.1.2");
+        jdbc.update("update users set recovery_code_hash = null where email = ?", "rd" + u + "@x.com");   // an account from before codes existed
+        MvcResult d = recover(user, code, "newpass456", "10.2.1.3");
+        for (MvcResult r : new MvcResult[] {a, b, d}) {
+            assertEquals(400, r.getResponse().getStatus());
+            assertEquals("RECOVERY_FAILED", body(r).get("code").asText());
+            assertEquals("The username or recovery code is not correct.", body(r).get("message").asText());
+        }
+    }
+
+    @Test void guessingCodesIsRateLimitedPerUsername() throws Exception {
+        String u = uniq(), user = "re_" + u;
+        registerWithCode("re" + u + "@x.com", user, "secret123");
+        for (int i = 0; i < 5; i++) assertEquals(400, recover(user, "AAAA-AAAA-AAAA-AAAA", "newpass456", "10.3.1." + (i + 1)).getResponse().getStatus());
+        assertEquals(429, recover(user, "AAAA-AAAA-AAAA-AAAA", "newpass456", "10.3.1.99").getResponse().getStatus());
+    }
+
+    @Test void recoveryChecksTheNewPasswordRules() throws Exception {
+        String u = uniq(), user = "rf_" + u;
+        String code = registerWithCode("rf" + u + "@x.com", user, "secret123");
+        assertEquals(400, recover(user, code, "short", "10.4.1.1").getResponse().getStatus());
+        assertEquals(200, recover(user, code, "longenough1", "10.4.1.2").getResponse().getStatus());   // the failed attempt did not spend the code
+    }
+
+    @Test void aSignedInPersonCanMakeANewCodeWithTheirPassword() throws Exception {
+        String u = uniq(), user = "rg_" + u, email = "rg" + u + "@x.com";
+        String old = registerWithCode(email, user, "secret123");
+        String token = body(mvc.perform(jsonPost("/api/v1/auth/login", "{\"email\":\"" + email + "\",\"password\":\"secret123\"}")).andReturn()).get("accessToken").asText();
+        mvc.perform(post("/api/v1/auth/recovery-code").contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"wrongpass1\"}").header("Authorization", "Bearer " + token)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/auth/recovery-code").contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"secret123\"}")).andExpect(status().isUnauthorized());   // needs a login
+        MvcResult r = mvc.perform(post("/api/v1/auth/recovery-code").contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"secret123\"}").header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn();
+        String fresh = body(r).get("recoveryCode").asText();
+        assertEquals(400, recover(user, old, "newpass456", "10.5.1.1").getResponse().getStatus());   // the old code was replaced
+        assertEquals(200, recover(user, fresh, "newpass456", "10.5.1.2").getResponse().getStatus());
     }
 
     @Test void theOldVerificationEndpointsAreGone() throws Exception {

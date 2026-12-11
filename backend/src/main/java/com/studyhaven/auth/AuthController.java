@@ -7,6 +7,8 @@ import jakarta.validation.Valid;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -57,6 +59,16 @@ public class AuthController {
     public ResponseEntity<Void> forgot(@Valid @RequestBody AuthDtos.ForgotPasswordRequest req, HttpServletRequest http) {
         auth.forgotPassword(req.email(), http.getRemoteAddr());
         return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/recover")
+    public AuthDtos.RecoveryCodeResponse recover(@Valid @RequestBody AuthDtos.RecoverRequest req, HttpServletRequest http) {
+        return auth.recover(req, http.getRemoteAddr());
+    }
+
+    @PostMapping("/recovery-code")
+    public AuthDtos.RecoveryCodeResponse newRecoveryCode(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AuthDtos.NewRecoveryCodeRequest req) {
+        return auth.regenerateRecoveryCode(java.util.UUID.fromString(jwt.getSubject()), req.password());
     }
 
     @PostMapping("/reset-password")

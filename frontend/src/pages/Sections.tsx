@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { getRooms, type Room } from '../features/social/socialApi';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../app/AuthContext';
+import { ApiError, useAuth } from '../app/AuthContext';
 import { useSettings, type Theme } from '../app/SettingsContext';
 import { Card } from '../components/ui';
 import { useStartupChecks } from '../hooks/useStartupChecks';
@@ -56,6 +56,41 @@ export { default as Friends } from '../features/social/Friends';
 export { default as Rewards } from '../features/rewards/Rewards';
 export { default as Customization } from '../features/furniture/Customization';
 
+function RecoveryCodeCard() {
+  const { newRecoveryCode } = useAuth();
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const make = async (e: FormEvent) => {
+    e.preventDefault(); setProblem(null); setBusy(true);
+    try { setCode(await newRecoveryCode(password)); setPassword(''); }
+    catch (x) { setProblem(x instanceof ApiError ? (x.fields[0]?.message ?? x.message) : 'Something went wrong. Please try again.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card title="Recovery code">
+      <p className="muted">If you forget your password, your username and this code let you set a new one. Making a new code replaces the old one.</p>
+      {code ? (
+        <>
+          <p className="recovery-code" aria-label="Your new recovery code">{code}</p>
+          <p className="muted small">Save it now. It is not shown again.</p>
+          <button type="button" className="btn btn-secondary" onClick={() => setCode(null)}>I have saved it</button>
+        </>
+      ) : (
+        <form onSubmit={make}>
+          <div className="field">
+            <label htmlFor="rc-password">Current password</label>
+            <input id="rc-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          {problem && <p className="field-error" role="alert">{problem}</p>}
+          <button type="submit" className="btn btn-secondary" disabled={busy || !password}>{busy ? 'Making…' : 'Make a new recovery code'}</button>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 export function Profile() {
   const { session } = useAuth();
   const s = useSettings();
@@ -63,6 +98,7 @@ export function Profile() {
     <>
       <h1>Profile</h1>
       <Card title="Account"><p>{session?.email}</p></Card>
+      <RecoveryCodeCard />
       <Card title="Study statistics and typing records"><p className="muted">Available after backend integration (Phase 8).</p></Card>
       <section id="settings" className="card">
         <h2>Settings</h2>

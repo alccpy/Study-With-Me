@@ -356,3 +356,10 @@ Each event should include an event ID, event type, room ID when applicable, send
 - Petting walks you up to your cat and squats; feeding and watering walk you to the bowl and bend over. The bowl fills or the cat is stroked at the bottom of the bend. Pressing a movement key cancels the walk. Others do not see the squat or bend (they see you standing).
 - Email verification was removed: accounts work immediately, `verify-email` and `resend-verification` are gone, migration V14 marks existing accounts as verified. Password reset still sends its link through the email sender, which only writes to the log until a real provider is configured.
 
+## Phase 12c: recovery codes (password reset without email)
+
+- `users.recovery_code_hash` (V15, nullable). Registering returns a 16-character code (shown as XXXX-XXXX-XXXX-XXXX, 80 bits, no 0/O/1/I) once; only a BCrypt hash is stored.
+- `POST /auth/recover` `{username, code, password}`: sets a new password, signs out every session, spends the code and returns a replacement. Wrong code, unknown username and accounts without a code all give the same 400 `RECOVERY_FAILED` and take the same time. Limits: 5 failures per username and 10 per address in 15 minutes (429 after that). The code is matched ignoring case, spaces and dashes.
+- `POST /auth/recovery-code` `{password}` (signed in): makes a new code that replaces the old one; needed for accounts made before codes existed.
+- Whoever holds the code can reset the password, and a lost code with a forgotten password means the account cannot be recovered (the email reset still exists but only logs its link until a real provider is set up).
+

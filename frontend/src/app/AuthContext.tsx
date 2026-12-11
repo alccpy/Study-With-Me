@@ -12,8 +12,12 @@ interface AuthValue {
   importSummary: ImportSummary | null;
   dismissImportSummary: () => void;
   login: (email: string, password: string) => Promise<void>;
-  /** Creates the account. The user is not signed in until the emailed link has been opened. */
-  register: (email: string, username: string, password: string) => Promise<void>;
+  /** Creates the account and returns its recovery code (shown once). The page then calls login(). */
+  register: (email: string, username: string, password: string) => Promise<string>;
+  /** Sets a new password from the username and recovery code; returns the replacement code. */
+  recoverPassword: (username: string, code: string, password: string) => Promise<string>;
+  /** Makes a new recovery code for the signed-in account (needs the current password). */
+  newRecoveryCode: (password: string) => Promise<string>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (token: string, password: string) => Promise<void>;
@@ -53,11 +57,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status, session, importSummary,
     dismissImportSummary: () => setImportSummary(null),
     login: async (email, password) => { const r = await authCall('/auth/login', { email, password }); await establish(r.user); },
-    register: async (email, username, password) => {
-      await api('/auth/register', { method: 'POST', body: { email, username, password }, auth: false });
-      const r = await authCall('/auth/login', { email, password });   // no email step: straight into the game
-      await establish(r.user);
-    },
+    register: async (email, username, password) => (await api<{ recoveryCode: string }>('/auth/register', { method: 'POST', body: { email, username, password }, auth: false })).recoveryCode,
+    recoverPassword: async (username, code, password) => (await api<{ recoveryCode: string }>('/auth/recover', { method: 'POST', body: { username, code, password }, auth: false })).recoveryCode,
+    newRecoveryCode: async (password) => (await api<{ recoveryCode: string }>('/auth/recovery-code', { method: 'POST', body: { password } })).recoveryCode,
     logout: async () => { await logoutRequest(); clear(); },
     forgotPassword: async (email) => { await api('/auth/forgot-password', { method: 'POST', body: { email }, auth: false }); },
     resetPassword: async (token, password) => { await api('/auth/reset-password', { method: 'POST', body: { token, password }, auth: false }); },

@@ -12,6 +12,7 @@ import com.studyhaven.user.UserProfile;
 import com.studyhaven.user.UserSettings;
 import com.studyhaven.web.ApiException;
 import java.time.Clock;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
@@ -40,7 +41,9 @@ public class AuthService {
     private final String baseUrl;
     private final String dummyHash;
 
-    private final SlidingWindowLimiter loginByIpEmail, loginByEmail, registerByIp, forgotByIp;
+    private final SlidingWindowLimiter loginByIpEmail, loginByEmail, registerByIp, forgotByIp, recoverByIp, recoverByUser;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O/1/I, so it can be copied by eye
 
     public AuthService(AccountRepository accounts, ProfileRepository profiles, SettingsRepository settings,
                        PasswordEncoder encoder, JwtService jwt, TokenService tokens, EmailSender mail, Clock clock,
@@ -52,6 +55,8 @@ public class AuthService {
         this.loginByEmail = new SlidingWindowLimiter(20, Duration.ofMinutes(15), clock);
         this.registerByIp = new SlidingWindowLimiter(10, Duration.ofHours(1), clock);
         this.forgotByIp = new SlidingWindowLimiter(5, Duration.ofHours(1), clock);
+        this.recoverByIp = new SlidingWindowLimiter(10, Duration.ofMinutes(15), clock);
+        this.recoverByUser = new SlidingWindowLimiter(5, Duration.ofMinutes(15), clock);
     }
 
     static String normalize(String email) { return email.trim().toLowerCase(Locale.ROOT); }
@@ -72,6 +77,7 @@ public class AuthService {
         if (accounts.existsByEmail(email)) throw ApiException.conflict("EMAIL_TAKEN", "An account with this email already exists.");
         if (profiles.existsByUsernameIgnoreCase(username)) throw ApiException.conflict("USERNAME_TAKEN", "This username is taken.");
         UserAccount account = new UserAccount(UUID.randomUUID(), email, encoder.encode(req.password()));
+        String recoveryCode = newRecoveryCode(account);
         try {
             accounts.saveAndFlush(account);
             profiles.save(new UserProfile(account.getId(), username, username));
@@ -80,7 +86,7 @@ public class AuthService {
         } catch (DataIntegrityViolationException e) {
             throw ApiException.conflict("CONFLICT", "That email or username is already in use.");
         }
-        return new AuthDtos.RegisterResponse(account.getEmail(), false);
+        return new AuthDtos.RegisterResponse(account.getEmail(), recoveryCode);
     }
 
     @Transactional
@@ -131,5 +137,49 @@ public class AuthService {
         UserAccount a = accounts.findById(userId).orElseThrow(() -> ApiException.badRequest("token", "This link is invalid or has expired."));
         a.setPasswordHash(encoder.encode(newPassword));
         tokens.revokeAll(userId);
+    }
+
+    /** 16 random characters shown as XXXX-XXXX-XXXX-XXXX (80 bits). Only a BCrypt hash is kept; the readable code is returned once. */
+    private String newRecoveryCode(UserAccount a) {
+        StringBuilder raw = new StringBuilder();
+        for (int i = 0; i < 16; i++) raw.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+        a.setRecoveryCodeHash(encoder.encode(raw.toString()));
+        return raw.substring(0, 4) + "-" + raw.substring(4, 8) + "-" + raw.substring(8, 12) + "-" + raw.substring(12);
+    }
+
+    private static String normalizeCode(String s) { return s.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", ""); }
+
+    /** For people with no email: username + recovery code sets a new password. The code works once; a fresh one is returned. Guessing is rate limited per address and per username. */
+    @Transactional
+    public AuthDtos.RecoveryCodeResponse recover(AuthDtos.RecoverRequest req, String ip) {
+        String name = req.username().trim().toLowerCase(Locale.ROOT);
+        if (recoverByIp.blocked(ip)) throw ApiException.tooMany(recoverByIp.retryAfterSeconds(ip));
+        if (recoverByUser.blocked(name)) throw ApiException.tooMany(recoverByUser.retryAfterSeconds(name));
+        PasswordPolicy.violation(req.password()).ifPresent(m -> { throw ApiException.badRequest("password", m); });
+        Optional<UserAccount> found = profiles.findByUsernameIgnoreCase(req.username().trim()).flatMap(p -> accounts.findById(p.getUserId())).filter(UserAccount::isActive);
+        String hash = found.map(UserAccount::getRecoveryCodeHash).orElse(dummyHash);
+        // one BCrypt comparison in every case, so unknown names and accounts without a code take as long as a wrong code
+        boolean ok = encoder.matches(normalizeCode(req.code()), hash == null ? dummyHash : hash) && found.isPresent() && found.get().getRecoveryCodeHash() != null;
+        if (!ok) {
+            recoverByIp.record(ip); recoverByUser.record(name);
+            throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "RECOVERY_FAILED", "The username or recovery code is not correct.");
+        }
+        UserAccount a = found.get();
+        recoverByUser.clear(name);
+        a.setPasswordHash(encoder.encode(req.password()));
+        String fresh = newRecoveryCode(a);
+        tokens.revokeAll(a.getId());
+        return new AuthDtos.RecoveryCodeResponse(fresh);
+    }
+
+    /** Signed-in people (including accounts made before codes existed) can make a new code; it replaces the old one. Needs the current password. */
+    @Transactional
+    public AuthDtos.RecoveryCodeResponse regenerateRecoveryCode(UUID userId, String password) {
+        String key = "u:" + userId;
+        if (recoverByUser.blocked(key)) throw ApiException.tooMany(recoverByUser.retryAfterSeconds(key));
+        UserAccount a = accounts.findById(userId).orElseThrow(() -> ApiException.unauthorized("Please sign in again."));
+        if (!encoder.matches(password, a.getPasswordHash())) { recoverByUser.record(key); throw ApiException.badRequest("password", "That is not your current password."); }
+        recoverByUser.clear(key);
+        return new AuthDtos.RecoveryCodeResponse(newRecoveryCode(a));
     }
 }

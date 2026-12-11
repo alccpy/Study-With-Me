@@ -216,3 +216,4 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 
 /* Room full screen: the room covers the page; the music player (z 20), timer and notices (z 20-30) stay above it. */
 :root[data-room-full] .room { position: fixed; inset: 0; height: auto; min-height: 0; border-radius: 0; z-index: 10; }
+.recovery-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 22px; letter-spacing: 1px; font-weight: 700; text-align: center; padding: 12px; margin: 8px 0; background: var(--surface-2); border-radius: 10px; user-select: all; }

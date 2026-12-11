@@ -18,6 +18,7 @@ public class UserAccount {
     @Column(name = "password_hash", nullable = false) private String passwordHash;
     @Column(name = "account_status", nullable = false) private String accountStatus = ACTIVE;
     @Column(name = "email_verified", nullable = false) private boolean emailVerified;
+    @Column(name = "recovery_code_hash") private String recoveryCodeHash;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
@@ -34,6 +35,8 @@ public class UserAccount {
     public String getAccountStatus() { return accountStatus; }
     public boolean isEmailVerified() { return emailVerified; }
     public void setEmailVerified(boolean v) { this.emailVerified = v; }
+    public String getRecoveryCodeHash() { return recoveryCodeHash; }
+    public void setRecoveryCodeHash(String h) { this.recoveryCodeHash = h; }
     public Instant getCreatedAt() { return createdAt; }
     public boolean isActive() { return ACTIVE.equals(accountStatus); }
 }
