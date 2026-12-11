@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BOUNDS, COLLIDERS, INTERACTABLES, PLAYER_RADIUS, PLAYER_START, ROOM, SEAT, type InteractionId, type RoomInteractable } from './layout';
+import { BOUNDS, COLLIDERS, FOOD_BOWL, INTERACTABLES, PLAYER_RADIUS, PLAYER_START, ROOM, SEATS, WATER_BOWL, seatAt, type InteractionId, type RoomInteractable, type Seat } from './layout';
+import { ScreenDisplay } from './screenDisplay';
 import { SHELF_LABEL, SHELF_MESSAGE, WINDOW_LABEL, type ThemeId } from './themes';
 import { buildTheme, type Kit, type MeshOpts, type ThemeParts } from './themeScenes';
 import { MOODS, type Mood } from './moods';
@@ -37,6 +38,7 @@ const SHIRTS = [0x4f7ea8, 0xa85f6f, 0x6f9a62, 0x9a7ab8, 0xc4953f, 0x4f9a98, 0xb8
 const shirtFor = (id: string) => SHIRTS[[...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % SHIRTS.length];
 const STATUS_TEXT: Record<string, string> = { focus: ' · focusing', break: ' · on a break' };
 export type CameraMode = 'overview' | 'follow';
+type CatAction = 'pet' | 'feed' | 'water';
 
 export class RoomEngine {
   private renderer: THREE.WebGLRenderer;
@@ -60,7 +62,13 @@ export class RoomEngine {
   private lampOn = true;
   private lampBulb!: THREE.Mesh;
   private glow: THREE.Mesh[] = [];
-  private screen!: THREE.Mesh;
+  private screens: THREE.Mesh[] = [];                      // one per desk seat
+  private screenBase: { color: number; intensity: number }[] = [];
+  private screenOn: boolean[] = [];
+  private display = new ScreenDisplay();
+  private seat: Seat | null = null;                          // the seat you are sitting in
+  private task: { kind: CatAction; x: number; z: number; stop: number; face: { x: number; z: number }; stuck: number; until: number } | null = null;   // walking to the cat or a bowl
+  private action: { kind: CatAction; fireAt: number; until: number; fired: boolean } | null = null;                                                 // bending or squatting
   private theme: ThemeId = 'study';
   private themeGroup = new THREE.Group();
   private themeTextures: THREE.Texture[] = [];
@@ -184,10 +192,11 @@ export class RoomEngine {
     this.applyLamp();
   }
   setCameraMode(m: CameraMode) { this.mode = m; }
+  /** Petting: walk up to your cat if it is not right beside you, then squat down and stroke it. Another person's cat is petted where you stand. */
   petCat() {
-    if (this.catNear()) { this.sim.pet(); this.cb.onMessage('You pet the cat'); this.emitCat(true); return; }
+    if (this.catNear()) { this.startCatAction('pet', this.sim.pos, 0.9, this.sim.pos); return; }
     const o = this.nearestOtherCat();
-    if (o) { this.cb.onPetOther?.(o.id); this.cb.onMessage(`You pet ${o.cat.name}`); }
+    if (o) this.startCatAction('pet', null, 0, o.cat.fake.pos, o);
   }
   /** Another person pets your cat (the server only passes this on when they are really beside it). */
   petByOther(who: string) { this.sim.pet(); this.cb.onMessage(`${who} pets your cat`); this.emitCat(true); }
@@ -200,8 +209,53 @@ export class RoomEngine {
     }
     return best;
   }
-  feedCat() { if (this.catNear()) { this.sim.feed(this.foodBonus); this.cb.onMessage('Food bowl filled'); this.emitCat(true); } }
-  waterCat() { if (this.catNear()) { this.sim.water(this.waterBonus); this.cb.onMessage('Water bowl filled'); this.emitCat(true); } }
+  /** Feeding and watering: walk to the bowl, bend over and fill it. */
+  feedCat() { if (this.catNear()) this.startCatAction('feed', FOOD_BOWL.approach, 0.25, FOOD_BOWL); }
+  waterCat() { if (this.catNear()) this.startCatAction('water', WATER_BOWL.approach, 0.25, WATER_BOWL); }
+  private startCatAction(kind: CatAction, walkTo: { x: number; z: number } | null, stop: number, face: { x: number; z: number }, other?: { id: string; cat: RemoteCat }) {
+    if (this.state === 'sitting') { this.finishCatAction(kind, other); return; }   // from the chair there is nothing to walk to: it simply happens
+    this.action = null; this.task = null;
+    if (walkTo && Math.hypot(walkTo.x - this.pos.x, walkTo.z - this.pos.z) > stop) {
+      this.task = { kind, x: walkTo.x, z: walkTo.z, stop, face: { x: face.x, z: face.z }, stuck: 0, until: performance.now() + 6000 };
+      return;
+    }
+    this.beginAction(kind, face, other);
+  }
+  private stepTask(dt: number) {
+    const k = this.task!;
+    if (k.kind === 'pet') { k.x = this.sim.pos.x; k.z = this.sim.pos.z; k.face = { x: k.x, z: k.z }; }   // the cat moves about
+    const dx = k.x - this.pos.x, dz = k.z - this.pos.z, d = Math.hypot(dx, dz);
+    if (d <= k.stop) { this.task = null; this.beginAction(k.kind, k.face); return; }
+    if (performance.now() > k.until) { this.task = null; this.state = 'idle'; this.cb.onMessage('Could not get there'); return; }
+    const sp = Math.min(3.2 * dt, d);
+    const np = moveWithCollision(this.pos, (dx / d) * sp, (dz / d) * sp, PLAYER_RADIUS, this.colliders, BOUNDS);
+    k.stuck = Math.hypot(np.x - this.pos.x, np.z - this.pos.z) < sp * 0.2 ? k.stuck + dt : 0;
+    if (k.stuck > 0.8) { this.task = null; this.state = 'idle'; this.cb.onMessage('Could not get there'); return; }
+    this.pos = np; this.facing = Math.atan2(dx, dz); this.state = 'walking';
+  }
+  private beginAction(kind: CatAction, face: { x: number; z: number }, other?: { id: string; cat: RemoteCat }) {
+    const dx = face.x - this.pos.x, dz = face.z - this.pos.z;
+    if (Math.hypot(dx, dz) > 0.05) this.facing = Math.atan2(dx, dz);
+    this.state = kind === 'pet' ? 'crouching' : 'bending';
+    const now = performance.now(), fast = this.reduced ? 0.4 : 1;
+    this.action = { kind, fireAt: now + 600 * fast, until: now + 1400 * fast, fired: false };
+    this.actionOther = other ?? null;
+  }
+  private actionOther: { id: string; cat: RemoteCat } | null = null;
+  /** The bowl is filled or the cat stroked at the lowest point of the bend, and then the character straightens up. */
+  private stepAction() {
+    const a = this.action; if (!a) return;
+    const now = performance.now();
+    if (!a.fired && now >= a.fireAt) { a.fired = true; this.finishCatAction(a.kind, this.actionOther ?? undefined); }
+    if (now >= a.until) { this.action = null; this.actionOther = null; if (this.state === 'crouching' || this.state === 'bending') this.state = 'idle'; }
+  }
+  private finishCatAction(kind: CatAction, other?: { id: string; cat: RemoteCat }) {
+    if (kind === 'pet') {
+      if (other) { this.cb.onPetOther?.(other.id); this.cb.onMessage(`You pet ${other.cat.name}`); }
+      else { this.sim.pet(); this.cb.onMessage('You pet the cat'); this.emitCat(true); }
+    } else if (kind === 'feed') { this.sim.feed(this.foodBonus); this.cb.onMessage('Food bowl filled'); this.emitCat(true); }
+    else { this.sim.water(this.waterBonus); this.cb.onMessage('Water bowl filled'); this.emitCat(true); }
+  }
   toggleWand() { this.wandOn = !this.wandOn; this.wandBall.visible = this.wandLine.visible = this.wandOn; this.cb.onMessage(this.wandOn ? 'Wand ready: move the pointer over the room' : 'Wand put away'); this.emitCat(true); }
   setCatVariant(id: number) {
     if (id === this.variantId) return;
@@ -291,7 +345,7 @@ export class RoomEngine {
       const g = r.player.group;
       g.position.x += (r.tx - g.position.x) * k; g.position.z += (r.tz - g.position.z) * k;
       let d = r.th - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * 12);
-      r.player.setPose(r.moving ? 'walking' : 'idle', this.reduced ? 0 : t, dt);
+      r.player.setPose(r.moving ? 'walking' : seatAt(r.tx, r.tz) ? 'sitting' : 'idle', this.reduced ? 0 : t, dt);
       const c = r.cat;
       if (c) {
         const f = c.fake, px = f.pos.x, pz = f.pos.z;
@@ -322,7 +376,7 @@ export class RoomEngine {
   }
   /** Sends your position now (used when you enter a shared room). */
   announcePosition() { this.lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 }; this.sendLocalMove(performance.now()); this.lastCatSent.at = -99; this.sendLocalCat(performance.now()); }
-  interact() { if (this.nearby) this.perform(this.nearby.id); }
+  interact() { if (this.nearby) this.perform(this.nearby.id, this.nearby.seat); }
   resize() {
     const p = this.canvas.parentElement;
     if (!p || !p.clientWidth || !p.clientHeight) return;
@@ -345,6 +399,7 @@ export class RoomEngine {
       if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((x) => x.dispose());
     });
     this.disposables.forEach((d) => d.dispose());
+    this.display.dispose();
     this.renderer.dispose();
   }
 
@@ -368,26 +423,57 @@ export class RoomEngine {
     this.lampLight.intensity = this.lampOn ? this.lampBase : 0;
     (this.lampBulb.material as THREE.MeshStandardMaterial).emissiveIntensity = this.lampOn ? 1.5 : 0;
     for (const gm of this.glow) (gm.material as THREE.MeshStandardMaterial).emissiveIntensity = this.lampOn ? 1.5 : 0;
-    (this.screen.material as THREE.MeshStandardMaterial).emissiveIntensity = this.state === 'sitting' ? 1.2 : 0.35;
   }
-  private perform(id: InteractionId) {
+  private occupiedByOther(id: string): boolean {
+    for (const r of this.remotes.values()) if (!r.moving && seatAt(r.tx, r.tz)?.id === id) return true;
+    return false;
+  }
+  private perform(id: InteractionId, seatId?: string) {
     if (this.state === 'sitting') {
-      if (id === 'chair') { this.state = 'idle'; this.pos = { x: SEAT.x, z: SEAT.z + 0.9 }; this.cb.onMessage('Stood up'); this.applyLamp(); }
+      if (id === 'chair' && this.seat) { const out = this.seat.out; this.state = 'idle'; this.pos = { x: out.x, z: out.z }; this.facing = this.seat.facing; this.seat = null; this.cb.onMessage('Stood up'); }
       else if (id === 'computer') this.cb.onMessage('The Productivity tools are coming in Phase 6.');
       return;
     }
     switch (id) {
-      case 'chair': this.state = 'sitting'; this.pos = { ...SEAT }; this.facing = Math.PI; this.cb.onMessage('Sitting at the desk'); this.applyLamp(); break;
+      case 'chair': {
+        const seat = SEATS.find((x) => x.id === seatId);
+        if (!seat) break;
+        if (this.occupiedByOther(seat.id)) { this.cb.onMessage('Someone is already sitting here'); break; }
+        this.task = null; this.action = null;
+        this.state = 'sitting'; this.seat = seat; this.pos = { x: seat.x, z: seat.z }; this.facing = seat.facing;
+        this.cb.onMessage(seat.kind === 'sofa' ? 'Sitting on the sofa' : 'Sitting at the desk');
+        break;
+      }
       case 'lamp': this.lampOn = !this.lampOn; this.applyLamp(); this.cb.onMessage(this.lampOn ? 'Lamp on' : 'Lamp off'); this.pulse(); break;
       case 'curtains': this.curtainsOpen = !this.curtainsOpen; this.cb.onMessage(this.curtainsOpen ? 'Curtains opened' : 'Curtains closed'); this.pulse(); break;
       case 'computer': this.cb.onMessage('Sit at the desk first to use the computer.'); break;
       case 'bookshelf': this.cb.onMessage(SHELF_MESSAGE[this.theme]); this.pulse(); break;
     }
   }
-  /** What can be used here: the shelf and window labels depend on the look, and the rooftop has no curtains. */
+  /** What can be used here: the shelf and window labels depend on the look, the rooftop has no curtains, and a seat someone else is in is not offered. */
   private interactables(): RoomInteractable[] {
-    const all = INTERACTABLES.filter((i) => i.id !== 'curtains' || this.curtains.length > 0).map((i) => i.id === 'bookshelf' ? { ...i, label: SHELF_LABEL[this.theme] } : i.id === 'curtains' ? { ...i, label: WINDOW_LABEL[this.theme] } : i);
-    return this.state === 'sitting' ? all.filter((i) => i.id === 'chair' || i.id === 'computer') : all;
+    if (this.state === 'sitting') return INTERACTABLES.filter((i) => i.seat === this.seat?.id);
+    return INTERACTABLES
+      .filter((i) => (i.id !== 'curtains' || this.curtains.length > 0) && !(i.seat && i.id === 'chair' && this.occupiedByOther(i.seat)))
+      .map((i) => i.id === 'bookshelf' ? { ...i, label: SHELF_LABEL[this.theme] } : i.id === 'curtains' ? { ...i, label: WINDOW_LABEL[this.theme] } : i);
+  }
+  /** Lights a desk screen with the endless animation while someone sits at it (you or another person), and dims it when the seat is empty. */
+  private refreshScreens(t: number) {
+    const deskSeats = SEATS.filter((s) => s.kind === 'desk');
+    let any = false;
+    deskSeats.forEach((seat, i) => {
+      const m = this.screens[i]; if (!m) return;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const used = this.seat?.id === seat.id || this.occupiedByOther(seat.id);
+      if (used !== this.screenOn[i]) {
+        this.screenOn[i] = used;
+        mat.map = used ? this.display.texture : null; mat.emissiveMap = used ? this.display.texture : null;
+        mat.emissive.setHex(used ? 0xffffff : this.screenBase[i].color); mat.needsUpdate = true;
+      }
+      mat.emissiveIntensity = used ? 1.0 : this.screenBase[i].intensity;
+      if (used) any = true;
+    });
+    if (any) this.display.update(t, this.reduced);
   }
   private pulse() { this.state = 'interacting'; this.actionUntil = performance.now() + 700; }
 
@@ -420,7 +506,7 @@ export class RoomEngine {
     this.curtains = [];
     const parts = buildTheme(this.theme, this.kit());
     this.themeParts = parts;
-    this.lampBulb = parts.lampBulb; this.glow = parts.glow; this.screen = parts.screen; this.curtains = parts.curtains;
+    this.lampBulb = parts.lampBulb; this.glow = parts.glow; this.screens = parts.screens; this.screenOn = parts.screens.map(() => false); this.screenBase = parts.screens.map((m) => { const mm = m.material as THREE.MeshStandardMaterial; return { color: mm.emissive.getHex(), intensity: 0.35 }; }); parts.screens.forEach((m) => { (m.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.35; }); this.curtains = parts.curtains;
     this.foodFill = parts.foodFill; this.waterFill = parts.waterFill;
     this.lampLight.position.set(...parts.lampAt);
     this.lampLight.castShadow = false;
@@ -432,18 +518,21 @@ export class RoomEngine {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(this.clock.getDelta(), 0.1), t = this.clock.elapsedTime;
     if (this.state === 'interacting' && performance.now() > this.actionUntil) this.state = 'idle';
+    this.stepAction();
     let moving = false;
     if (this.state !== 'sitting') {
       const k = this.keys;
       const dx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
       const dz = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
       if (dx || dz) {
+        this.task = null; this.action = null;   // taking over the controls cancels walking to the cat or a bowl
         const l = Math.hypot(dx, dz), sp = 3.2 * dt;
         this.pos = moveWithCollision(this.pos, (dx / l) * sp, (dz / l) * sp, PLAYER_RADIUS, this.colliders, BOUNDS);
         this.facing = Math.atan2(dx, dz);
         moving = true;
         if (this.state !== 'interacting') this.state = 'walking';
-      } else if (this.state === 'walking') this.state = 'idle';
+      } else if (this.task) this.stepTask(dt);
+      else if (this.state === 'walking') this.state = 'idle';
     }
     void moving;
     this.player.group.position.set(this.pos.x, 0, this.pos.z);
@@ -452,6 +541,7 @@ export class RoomEngine {
     this.player.group.rotation.y += dr * Math.min(1, dt * 12);
     this.player.setPose(this.state, this.reduced ? 0 : t, dt);
     this.updateRemotes(dt, t);
+    this.refreshScreens(t);
     this.sendLocalMove(performance.now());
 
     // Cat
@@ -483,11 +573,11 @@ export class RoomEngine {
       cu.position.x = (cu.userData.side as number) * (this.curtainsOpen ? 1.55 : 0.45 + (1 - sc * 0.3) * 0.5) + sway;
     }
 
-    // Nearby interactable (while sitting only the chair/computer remain relevant)
+    // Nearby interactable (while sitting only your own seat and its computer remain relevant)
     const list = this.interactables();
     const near = nearestInteractable(list, this.pos) as RoomInteractable | null;
     const label = near && this.state === 'sitting' && near.id === 'chair' ? { ...near, label: 'Stand up' } : near;
-    if ((label?.id ?? null) !== (this.nearby?.id ?? null) || label?.label !== this.nearby?.label) { this.nearby = label; this.cb.onNearby(label); }
+    if ((label?.id ?? null) !== (this.nearby?.id ?? null) || label?.seat !== this.nearby?.seat || label?.label !== this.nearby?.label) { this.nearby = label; this.cb.onNearby(label); }
 
     // Camera
     const ov = new THREE.Vector3(0, 8.5, 9.5), look = new THREE.Vector3(0, 0.8, -0.5);

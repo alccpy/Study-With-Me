@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Mood } from './moods';
 import type { ThemeId } from './themes';
+import { SEATS, type Seat } from './layout';
 
 export interface MeshOpts { shadow?: boolean; rough?: number; emissive?: number; emissiveIntensity?: number; map?: THREE.Texture; metal?: number }
 /** What a scene builder can use to make things. Everything it makes goes in one group that the engine empties when the look changes. */
@@ -16,7 +17,8 @@ export interface ThemeParts {
   lampBulb: THREE.Mesh; lampAt: [number, number, number];
   /** extra lights that switch on and off with the lamp (string lights, pendant lamps) */
   glow: THREE.Mesh[];
-  screen: THREE.Mesh;
+  /** One screen per desk seat, in the order of the desk seats in layout.ts (desk-1 .. desk-4) */
+  screens: THREE.Mesh[];
   curtains: THREE.Mesh[];
   foodFill: THREE.Mesh; waterFill: THREE.Mesh;
   /** called when the lighting mood changes (the rooftop shows stars at night) */
@@ -56,24 +58,57 @@ function spines(k: Kit, w: number, _h: number, palette: number[], seed = 1): THR
     }
   }, [Math.max(1, Math.round(w / 1.2)), 1]);
 }
-/** The desk spot (-2.5, -3.3) with the chair at (-2.5, -2.5). The footprint is the same in every look. */
-function workstation(k: Kit, o: { top: number; leg: number; seat: number; screenGlow: number; chairRound?: boolean; deskDepth?: number }) {
+/** A chair at a seat. The back is behind whoever sits, so it depends on which way the seat faces. */
+function seatChair(k: Kit, seat: Seat, color: number, round: boolean) {
+  const fx = Math.sin(seat.facing), fz = Math.cos(seat.facing);
+  if (round) {
+    k.cyl(0.3, 0.3, 0.08, color, seat.x, 0.55, seat.z);
+    k.cyl(0.04, 0.04, 0.5, 0x333333, seat.x, 0.28, seat.z);
+    k.cyl(0.25, 0.25, 0.04, 0x333333, seat.x, 0.03, seat.z);
+    const back = k.box(0.5, 0.5, 0.07, color, seat.x - fx * 0.3, 0.9, seat.z - fz * 0.3);
+    back.rotation.y = seat.facing;
+  } else {
+    k.box(0.55, 0.08, 0.55, color, seat.x, 0.48, seat.z).rotation.y = seat.facing;
+    const back = k.box(0.55, 0.6, 0.08, color, seat.x - fx * 0.3, 0.8, seat.z - fz * 0.3);
+    back.rotation.y = seat.facing;
+    k.box(0.08, 0.45, 0.08, 0x333333, seat.x, 0.22, seat.z);
+  }
+}
+/**
+ * Two desks with two seats each, the footprints the same in every look: the original desk against the back wall (-2.5, -3.3)
+ * and a second one along the left wall (-4.45, -0.3). Returns the four screens, in the order of the desk seats.
+ */
+function workstation(k: Kit, o: { top: number; leg: number; seat: number; screenGlow: number; chairRound?: boolean }) {
+  const screens: THREE.Mesh[] = [];
+  // desk 1: against the back wall
   k.box(2.2, 0.08, 0.9, o.top, -2.5, 0.75, -3.3);
   for (const [x, z] of [[-3.5, -3.65], [-1.5, -3.65], [-3.5, -2.95], [-1.5, -2.95]]) k.box(0.08, 0.75, 0.08, o.leg, x, 0.375, z);
-  const screen = k.box(0.9, 0.55, 0.05, 0x1a1a1a, -2.5, 1.2, -3.55, { emissive: o.screenGlow });
-  k.box(0.12, 0.25, 0.1, 0x333333, -2.5, 0.92, -3.55);
-  k.box(0.35, 0.3, 0.45, 0x2b2b2b, -1.6, 0.94, -3.4);
-  k.box(0.5, 0.05, 0.18, 0xdddddd, -2.5, 0.8, -3.1);
-  if (o.chairRound) {
-    k.cyl(0.3, 0.3, 0.08, o.seat, -2.5, 0.55, -2.5);
-    k.cyl(0.04, 0.04, 0.5, 0x333333, -2.5, 0.28, -2.5);
-    k.cyl(0.25, 0.25, 0.04, 0x333333, -2.5, 0.03, -2.5);
-  } else {
-    k.box(0.55, 0.08, 0.55, o.seat, -2.5, 0.48, -2.5);
-    k.box(0.55, 0.6, 0.08, o.seat, -2.5, 0.8, -2.2);
-    k.box(0.08, 0.45, 0.08, 0x333333, -2.5, 0.22, -2.5);
+  for (const x of [-3.0, -2.0]) {
+    screens.push(k.box(0.8, 0.5, 0.05, 0x1a1a1a, x, 1.2, -3.55, { emissive: o.screenGlow }));
+    k.box(0.12, 0.25, 0.1, 0x333333, x, 0.92, -3.55);
+    k.box(0.5, 0.05, 0.18, 0xdddddd, x, 0.8, -3.1);
   }
-  return screen;
+  // desk 2: along the left wall, people sit on its right and look at it
+  k.box(0.9, 0.08, 2.2, o.top, -4.45, 0.75, -0.3);
+  for (const [x, z] of [[-4.85, -1.35], [-4.05, -1.35], [-4.85, 0.75], [-4.05, 0.75]]) k.box(0.08, 0.75, 0.08, o.leg, x, 0.375, z);
+  for (const z of [-0.85, 0.25]) {
+    screens.push(k.box(0.05, 0.5, 0.8, 0x1a1a1a, -4.7, 1.2, z, { emissive: o.screenGlow }));
+    k.box(0.1, 0.25, 0.12, 0x333333, -4.7, 0.92, z);
+    k.box(0.18, 0.05, 0.5, 0xdddddd, -4.25, 0.8, z);
+  }
+  for (const s of SEATS) if (s.kind === 'desk') seatChair(k, s, o.seat, !!o.chairRound);
+  return screens;
+}
+/** A two-seat sofa against the right wall (-> footprint 4.4, -1.4), facing the room. */
+function sofa(k: Kit, color: number) {
+  const dark = (c: number) => ((c >> 1) & 0x7f7f7f);
+  k.box(0.9, 0.3, 1.8, dark(color), 4.4, 0.25, -1.4);                 // base
+  k.box(0.7, 0.16, 0.82, color, 4.3, 0.46, -1.8);                      // seat cushions
+  k.box(0.7, 0.16, 0.82, color, 4.3, 0.46, -1.0);
+  k.box(0.18, 0.62, 1.8, color, 4.8, 0.78, -1.4);                      // back
+  k.box(0.9, 0.3, 0.16, dark(color), 4.4, 0.55, -2.32);                // arms
+  k.box(0.9, 0.3, 0.16, dark(color), 4.4, 0.55, -0.48);
+  for (const z of [-2.3, -0.5]) for (const x of [4.0, 4.8]) k.box(0.06, 0.1, 0.06, 0x333333, x, 0.05, z);
 }
 function window3(k: Kit, o: { glass: number; glow: number; frame: number }) {
   const { d } = k;
@@ -108,7 +143,8 @@ function study(k: Kit): ThemeParts {
   k.box(0.2, h, d, 0xeadfce, w / 2 + 0.1, h / 2, 0, { shadow: false });
   window3(k, { glass: 0xbfe3ff, glow: 0x6fa8d6, frame: 0x72543e });
   const curtains = curtainPair(k, 0xe9b9a4);
-  const screen = workstation(k, { top: 0x72543e, leg: 0x5a4130, seat: 0x9eafbe, screenGlow: 0x9eafbe });
+  const screens = workstation(k, { top: 0x72543e, leg: 0x5a4130, seat: 0x9eafbe, screenGlow: 0x9eafbe });
+  sofa(k, 0xa9b9a0);
   // bookshelf with books
   k.box(1.8, 2.6, 0.6, 0x8a6446, 3.6, 1.3, -3.6);
   const book = [0xe9b9a4, 0x9eafbe, 0xa9b9a0, 0xc7a889, 0x72543e];
@@ -122,7 +158,7 @@ function study(k: Kit): ThemeParts {
   k.box(0.3, 0.5, 0.3, 0x5f8a5a, 4.5, 0.65, -2.6);
   const fills = catCorner(k);
   k.box(3, 0.02, 2, 0xa9b9a0, 0, 0.012, 0.5, { shadow: false });
-  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow: [], screen, curtains, ...fills };
+  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow: [], screens, curtains, ...fills };
 }
 
 /* ---------- 2. library ---------- */
@@ -157,8 +193,9 @@ function library(k: Kit): ThemeParts {
   // framed pictures between the window and the side shelves
   for (const x of [-3.1, 3.1]) { k.box(0.9, 0.7, 0.05, gold, x, 2.1, -d / 2 + 0.04, { shadow: false }); k.box(0.78, 0.58, 0.06, 0x7d8f6a, x, 2.1, -d / 2 + 0.045, { shadow: false }); }
   // reading desk with a green banker's lamp
-  const screen = workstation(k, { top: 0x3a2a1f, leg: 0x2c1e14, seat: 0x7a2e3a, screenGlow: 0x9eafbe });
-  k.box(0.18, 0.2, 0.14, 0x1f5c3f, -3.35, 0.9, -3.55, { emissive: 0x2f9a62, emissiveIntensity: 0.6 });
+  const screens = workstation(k, { top: 0x3a2a1f, leg: 0x2c1e14, seat: 0x7a2e3a, screenGlow: 0x9eafbe });
+  sofa(k, 0x2f5d50);
+  k.box(0.18, 0.2, 0.14, 0x1f5c3f, -3.7, 0.9, -3.55, { emissive: 0x2f9a62, emissiveIntensity: 0.6 });
   k.box(0.3, 0.12, 0.22, 0x8c2f39, -1.75, 0.85, -3.55);
   k.box(0.3, 0.1, 0.22, 0x2f5d8c, -1.75, 0.96, -3.55);
   // tall cabinet with a globe and a ladder (the shelf spot)
@@ -182,7 +219,7 @@ function library(k: Kit): ThemeParts {
   const rug = k.cyl(1.5, 1.5, 0.02, 0x7a2e3a, 0, 0.011, 0.5, { shadow: false, seg: 40 });
   k.cyl(1.2, 1.2, 0.025, 0x9a4a3a, 0, 0.013, 0.5, { shadow: false, seg: 40 });
   void rug;
-  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow: [], screen, curtains, ...fills };
+  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow: [], screens, curtains, ...fills };
 }
 
 /* ---------- 3. cafe ---------- */
@@ -222,7 +259,8 @@ function cafe(k: Kit): ThemeParts {
   k.box(1.3, 0.97, 0.05, 0x8a6446, 3.6, 2.0, -d / 2 + 0.04, { shadow: false });
   k.box(1.2, 0.87, 0.06, 0xffffff, 3.6, 2.0, -d / 2 + 0.045, { shadow: false, map: menu });
   // work bar with a stool
-  const screen = workstation(k, { top: 0xb5835a, leg: 0x3b2a20, seat: 0xc8503c, screenGlow: 0xffe2b0, chairRound: true });
+  const screens = workstation(k, { top: 0xb5835a, leg: 0x3b2a20, seat: 0xc8503c, screenGlow: 0xffe2b0, chairRound: true });
+  sofa(k, 0xc8503c);
   k.box(2.3, 0.1, 0.95, 0x8a5a3c, -2.5, 0.8, -3.3);
   k.cyl(0.07, 0.07, 0.14, 0xffffff, -3.5, 0.92, -3.0); k.cyl(0.07, 0.07, 0.14, 0xe9b9a4, -1.5, 0.92, -3.1);
   // espresso counter (the shelf spot): cabinet, machine, cups on a rail, pastry display
@@ -250,7 +288,7 @@ function cafe(k: Kit): ThemeParts {
   const fills = catCorner(k);
   k.box(3, 0.02, 2, 0x7a4a34, 0, 0.012, 0.5, { shadow: false });
   k.box(2.7, 0.025, 1.7, 0xd8b38a, 0, 0.014, 0.5, { shadow: false });
-  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow, screen, curtains, ...fills };
+  return { lampBulb, lampAt: [-4.4, 1.7, -3.1], glow, screens, curtains, ...fills };
 }
 
 /* ---------- 4. rooftop garden ---------- */
@@ -280,7 +318,8 @@ function rooftop(k: Kit): ThemeParts {
   const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, sizeAttenuation: true, transparent: true, opacity: 0 }));
   k.add(stars);
   // outdoor table and wicker chair (the desk spot)
-  const screen = workstation(k, { top: 0xa9825a, leg: 0x6b4f35, seat: 0xcdb48a, screenGlow: 0xb8d8ff });
+  const screens = workstation(k, { top: 0xa9825a, leg: 0x6b4f35, seat: 0xcdb48a, screenGlow: 0xb8d8ff });
+  sofa(k, 0x6f8a9a);
   // herb planter (the shelf spot)
   k.box(1.8, 0.6, 0.6, 0x8a6446, 3.6, 0.3, -3.6); k.box(1.7, 0.08, 0.5, 0x4a3426, 3.6, 0.62, -3.6);
   for (let i = 0; i < 6; i++) { const c = [0x5f9a5a, 0x7fb069, 0x4f8a5a][i % 3]; k.ball(0.17 + (i % 2) * 0.04, c, 2.95 + i * 0.26, 0.82 + (i % 3) * 0.05, -3.6); }
@@ -306,7 +345,7 @@ function rooftop(k: Kit): ThemeParts {
   const rug = k.tex(128, 128, (g) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#e9dcc0' : '#3d6b5a'; g.fillRect(i * 16, 0, 16, 128); } });
   k.box(3, 0.02, 2, 0xffffff, 0, 0.012, 0.5, { shadow: false, map: rug });
   return {
-    lampBulb, lampAt: [-4.4, 1.9, -3.1], glow, screen, curtains: [], ...fills,
+    lampBulb, lampAt: [-4.4, 1.9, -3.1], glow, screens, curtains: [], ...fills,
     onMood: (m) => { (stars.material as THREE.PointsMaterial).opacity = m === 'night' ? 1 : m === 'evening' ? 0.25 : 0; },
   };
 }

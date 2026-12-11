@@ -72,7 +72,7 @@ Suggested font families: Inter, Nunito Sans or Poppins. Use a clear hierarchy: l
 
 Use friendly, stylized 3D characters with clear silhouettes and readable animations. The first cat may be an orange tabby with expressive eyes and natural proportions.
 
-- Player: idle, walk, sit and interaction animations.
+- Player: idle, walk, sit, interaction, squat (petting) and bend-over (filling bowls) animations.
 
 - Cat: idle breathing, walk, run, sit, lie down, sleep, eat, drink, groom, stretch, scratch, jump, purr, react to petting and play with wand.
 
