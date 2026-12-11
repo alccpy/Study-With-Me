@@ -40,10 +40,10 @@ public class RoomService {
     private String code(int len) { StringBuilder b = new StringBuilder(); for (int i = 0; i < len; i++) b.append(ALPHABET.charAt(random.nextInt(ALPHABET.length()))); return b.toString(); }
     private int count(String sql, Object... args) { Integer n = jdbc.queryForObject(sql, Integer.class, args); return n == null ? 0 : n; }
 
-    private record Row(UUID id, UUID ownerId, String name, String type, String code, int max, String status) {}
+    private record Row(UUID id, UUID ownerId, String name, String type, String code, int max, String status, String theme) {}
     private Row room(UUID id, boolean lock) {
-        return jdbc.query("SELECT id, owner_id, room_name, room_type, room_code, maximum_members, room_status FROM study_rooms WHERE id = ?" + (lock ? " FOR UPDATE" : ""),
-            (rs, i) -> new Row(rs.getObject("id", UUID.class), rs.getObject("owner_id", UUID.class), rs.getString("room_name"), rs.getString("room_type"), rs.getString("room_code"), rs.getInt("maximum_members"), rs.getString("room_status")), id)
+        return jdbc.query("SELECT id, owner_id, room_name, room_type, room_code, maximum_members, room_status, room_theme FROM study_rooms WHERE id = ?" + (lock ? " FOR UPDATE" : ""),
+            (rs, i) -> new Row(rs.getObject("id", UUID.class), rs.getObject("owner_id", UUID.class), rs.getString("room_name"), rs.getString("room_type"), rs.getString("room_code"), rs.getInt("maximum_members"), rs.getString("room_status"), rs.getString("room_theme")), id)
             .stream().findFirst().orElse(null);
     }
     private boolean isMember(UUID roomId, UUID user) { return count("SELECT count(*) FROM room_members WHERE room_id = ? AND user_id = ?", roomId, user) > 0; }
@@ -59,7 +59,7 @@ public class RoomService {
                 if (p != null) list.add(new SocialDtos.Member(p, rs.getString("role"), rs.getTimestamp("joined_at").toInstant()));
             }, r.id());
         }
-        return new SocialDtos.RoomView(r.id(), r.name(), r.type(), r.status(), r.max(), members, member, host, member ? r.code() : null, list);
+        return new SocialDtos.RoomView(r.id(), r.name(), r.type(), r.status(), r.max(), members, member, host, member ? r.code() : null, list, r.theme());
     }
 
     @Transactional
@@ -71,7 +71,7 @@ public class RoomService {
         UUID id = UUID.randomUUID();
         for (int attempt = 0; ; attempt++) {
             try {
-                jdbc.update("INSERT INTO study_rooms (id, owner_id, room_name, room_type, room_code, maximum_members) VALUES (?, ?, ?, ?, ?, ?)", id, me, name, b.type(), code(8), b.maximumMembers() == null ? 8 : b.maximumMembers());
+                jdbc.update("INSERT INTO study_rooms (id, owner_id, room_name, room_type, room_code, maximum_members, room_theme) VALUES (?, ?, ?, ?, ?, ?, ?)", id, me, name, b.type(), code(8), b.maximumMembers() == null ? 8 : b.maximumMembers(), b.theme() == null ? "study" : b.theme());
                 break;
             } catch (DuplicateKeyException e) { if (attempt > 5) throw e; }   // the (rare) room code collision: draw another
         }

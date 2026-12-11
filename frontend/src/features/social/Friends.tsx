@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card } from '../../components/ui';
+import { THEMES } from '../room/themes';
 import {
   answerFriendRequest, answerInvitation, createRoom, explain, getFriends, getInvitations, getRooms, inviteToRoom, joinByCode, joinRoom, leaveRoom, normalizeCode, removeFriend, sendFriendRequest,
   DEFAULT_ROOM_SIZE, MAX_ROOM_SIZE, MIN_ROOM_SIZE, ROOM_NAME_MAX, type FriendList, type Invitation, type Person, type Room,
@@ -33,7 +34,7 @@ export default function Friends() {
   };
 
   const [username, setUsername] = useState('');
-  const [roomName, setRoomName] = useState(''), [roomType, setRoomType] = useState<'public' | 'private'>('public'), [roomSize, setRoomSize] = useState(DEFAULT_ROOM_SIZE);
+  const [roomName, setRoomName] = useState(''), [roomType, setRoomType] = useState<'public' | 'private'>('public'), [roomSize, setRoomSize] = useState(DEFAULT_ROOM_SIZE), [roomLook, setRoomLook] = useState('study');
   const [code, setCode] = useState('');
   const mine = rooms.filter((r) => r.member), others = rooms.filter((r) => !r.member);
 
@@ -91,11 +92,16 @@ export default function Friends() {
       </Card>
 
       <Card title="Create a room">
-        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); const n = roomName.trim(); if (!n) return; void act(async () => { await createRoom(n, roomType, roomSize); setRoomName(''); }, `Room “${n}” created.`); }}>
+        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); const n = roomName.trim(); if (!n) return; void act(async () => { await createRoom(n, roomType, roomSize, roomLook); setRoomName(''); }, `Room “${n}” created.`); }}>
           <label>Room name<input value={roomName} maxLength={ROOM_NAME_MAX} onChange={(e) => setRoomName(e.target.value)} /></label>
           <label>Type
             <select value={roomType} onChange={(e) => setRoomType(e.target.value as 'public' | 'private')}>
               <option value="public">Public (anyone can join)</option><option value="private">Private (invitation or code)</option>
+            </select>
+          </label>
+          <label>Look
+            <select value={roomLook} onChange={(e) => setRoomLook(e.target.value)}>
+              {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <label>People up to

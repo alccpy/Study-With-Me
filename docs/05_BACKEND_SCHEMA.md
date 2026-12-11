@@ -341,3 +341,9 @@ Each event should include an event ID, event type, room ID when applicable, send
 - Back up production data and test restoration.
 
 - Avoid destructive migrations without a reviewed migration plan.
+
+## Phase 12a: room looks (added on request)
+- Four looks: `study` (the original), `library`, `cafe`, `rooftop`. All have the same size, desk spot, shelf spot and cat corner, so saved layouts and the cat work in every look.
+- `user_profiles.room_theme` is the look of a person's personal room (`GET/PUT /users/me/room/theme`, body `{theme}`; 400 for an unknown look).
+- `study_rooms.room_theme` is the look of a shared room; the host picks it when creating the room (`theme` in `POST /rooms`, default `study`) and it is returned as `theme` in every room view. It cannot be changed afterwards.
+- `room_furniture.theme` keeps a personal layout per look. Shared rooms have one layout per room. An item still lives in one place at a time.

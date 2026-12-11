@@ -3,9 +3,10 @@ import { Card } from '../../components/ui';
 import { notifyProgress } from '../rewards/rewardsApi';
 import { useRewards } from '../rewards/RewardsProvider';
 import { COLLIDERS, ROOM } from '../room/layout';
+import { THEMES, themeName } from '../room/themes';
 import { boxOf, firstFreeSpot, problemWith, PROBLEM_TEXT, snap, turn, type PlacedLike } from './furnitureLayout';
 import {
-  buyFurniture, equipCatItems, explainFurniture, getInventory, getLayout, getShop, placeItem, removeItem,
+  buyFurniture, equipCatItems, explainFurniture, getInventory, getLayout, getRoomTheme, getShop, placeItem, removeItem, setRoomTheme,
   type OwnedItem, type PlacedItem, type ShopItem, type Where,
 } from './furnitureApi';
 import { previewFor } from './furniturePreview';
@@ -129,9 +130,12 @@ function Editor({ inventory, reload }: { inventory: OwnedItem[] | null; reload: 
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; z: number } | null>(null);
   const [msg, setMsg] = useState('');
+  const [look, setLook] = useState('study');
   const svg = useRef<SVGSVGElement>(null);
   const key = where.kind === 'personal' ? 'me' : where.roomId;
 
+  useEffect(() => { void getRoomTheme().then((t) => setLook(t.theme)).catch(() => undefined); }, []);
+  const pickLook = (theme: string) => { void setRoomTheme(theme).then((t) => { setLook(t.theme); setSel(null); setMsg(''); refresh(); }).catch((e) => setMsg(explainFurniture(e))); };
   useEffect(() => { void getRooms().then((r) => setRooms(r.filter((x) => x.host && x.member))).catch(() => undefined); }, []);
   const refresh = useCallback(() => { setLayout(null); void getLayout(where).then(setLayout).catch((e) => { setLayout([]); setMsg(explainFurniture(e)); }); }, [where]);
   useEffect(() => { setSel(null); setMsg(''); refresh(); }, [key, refresh]);
@@ -189,9 +193,19 @@ function Editor({ inventory, reload }: { inventory: OwnedItem[] | null; reload: 
       <label>Room
         <select value={key} onChange={(e) => setWhere(e.target.value === 'me' ? { kind: 'personal' } : { kind: 'room', roomId: e.target.value })}>
           <option value="me">My room</option>
-          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} (shared room you host)</option>)}
+          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} (shared room you host, {themeName(r.theme)})</option>)}
         </select>
       </label>
+      {where.kind === 'personal' && (
+        <>
+          <label>Room look
+            <select value={look} onChange={(e) => pickLook(e.target.value)}>
+              {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          <p className="small muted">{THEMES.find((t) => t.id === look)?.blurb} Each look keeps its own furniture. An item can be in one place at a time.</p>
+        </>
+      )}
       {where.kind === 'room' && <p className="small muted">Everyone in this room sees these items while you are in it. If you leave, they go back to your inventory.</p>}
       <div className="furn-editor">
         <svg ref={svg} viewBox={`${-ROOM.w / 2 - PAD} ${-ROOM.d / 2 - PAD} ${w} ${h}`} className="furn-plan" role="group" aria-label="Top-down plan of the room" onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>

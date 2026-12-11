@@ -21,6 +21,10 @@ public class FurnitureController {
     @PostMapping("/furniture/purchase") @ResponseStatus(HttpStatus.CREATED)
     public FurnitureService.Purchase purchase(@AuthenticationPrincipal Jwt jwt, @RequestBody Map<String, UUID> body) { return svc.purchase(id(jwt), body == null ? null : body.get("furnitureId")); }
 
+    @GetMapping("/users/me/room/theme") public Map<String, String> theme(@AuthenticationPrincipal Jwt jwt) { return Map.of("theme", svc.theme(id(jwt))); }
+    @PutMapping("/users/me/room/theme")
+    public Map<String, String> setTheme(@AuthenticationPrincipal Jwt jwt, @RequestBody Map<String, String> body) { return Map.of("theme", svc.setTheme(id(jwt), body == null ? null : body.get("theme"))); }
+
     @GetMapping("/users/me/room/furniture") public List<FurnitureService.Placed> personal(@AuthenticationPrincipal Jwt jwt) { return svc.personal(id(jwt)); }
     @PutMapping("/users/me/room/furniture/{inventoryId}")
     public FurnitureService.Placed placePersonal(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID inventoryId, @RequestBody FurnitureService.Place body) { return svc.place(id(jwt), null, inventoryId, body); }

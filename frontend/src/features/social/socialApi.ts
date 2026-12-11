@@ -5,7 +5,7 @@ export interface Friend { person: Person; since: string }
 export interface FriendRequest { requestId: string; person: Person; createdAt: string }
 export interface FriendList { friends: Friend[]; incoming: FriendRequest[]; outgoing: FriendRequest[] }
 export interface Member { person: Person; role: 'host' | 'member'; joinedAt: string }
-export interface Room { id: string; name: string; type: 'public' | 'private'; status: string; maximumMembers: number; memberCount: number; member: boolean; host: boolean; code: string | null; members: Member[] | null }
+export interface Room { id: string; name: string; type: 'public' | 'private'; status: string; maximumMembers: number; memberCount: number; member: boolean; host: boolean; code: string | null; members: Member[] | null; theme: string }
 export interface Invitation { id: string; roomId: string; roomName: string; from: Person; expiresAt: string }
 
 export const ROOM_NAME_MAX = 40, MIN_ROOM_SIZE = 2, MAX_ROOM_SIZE = 8, DEFAULT_ROOM_SIZE = 8;
@@ -16,7 +16,7 @@ export const answerFriendRequest = (id: string, action: 'accept' | 'decline') =>
 export const removeFriend = (userId: string) => api(`/friends/${userId}`, { method: 'DELETE' });
 
 export const getRooms = () => api<Room[]>('/rooms');
-export const createRoom = (name: string, type: 'public' | 'private', maximumMembers: number) => api<Room>('/rooms', { method: 'POST', body: { name, type, maximumMembers } });
+export const createRoom = (name: string, type: 'public' | 'private', maximumMembers: number, theme = 'study') => api<Room>('/rooms', { method: 'POST', body: { name, type, maximumMembers, theme } });
 export const joinRoom = (id: string) => api<Room>(`/rooms/${id}/join`, { method: 'POST' });
 export const joinByCode = (code: string) => api<Room>('/rooms/join-by-code', { method: 'POST', body: { code } });
 export const leaveRoom = (id: string) => api(`/rooms/${id}/leave`, { method: 'POST' });

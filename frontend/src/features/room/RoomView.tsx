@@ -8,7 +8,9 @@ import type { Needs } from '../cat/catSim';
 import { useProductivity } from '../productivity/ProductivityProvider';
 import { activityStatus, applyEvent, LiveRoom, type ConnState, type LivePlayer, type RoomEvent } from '../social/liveRoom';
 import RoomTools from '../social/RoomTools';
-import { getCatItems, getLayout } from '../furniture/furnitureApi';
+import { getCatItems, getLayout, getRoomTheme } from '../furniture/furnitureApi';
+import { getRoom } from '../social/socialApi';
+import { isThemeId } from './themes';
 import { flushCat, loadCat, MAX_CAT_NAME, validateCatName } from '../cat/storage';
 import { MOODS, type Mood } from './moods';
 import { RoomEngine, type CameraMode, type CatInfo } from './RoomEngine';
@@ -114,6 +116,15 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
     void getCatItems().then((i) => { if (alive) engine.current?.setCatItems(i); }).catch(() => undefined);   // no cat saved yet: plain food and water
     return () => { alive = false; };
   }, [engineUp, uid]);
+
+  // How the room looks: your own choice, or the look the host gave the shared room.
+  useEffect(() => {
+    if (!engineUp || !uid) return;
+    let alive = true;
+    const pick = roomId ? getRoom(roomId).then((r) => r.theme) : getRoomTheme().then((t) => t.theme);
+    void pick.then((t) => { if (alive && isThemeId(t)) engine.current?.setTheme(t); }).catch(() => undefined);   // the study room is the fallback
+    return () => { alive = false; };
+  }, [engineUp, roomId, uid]);
 
   // Furniture: your own room's layout, or the shared room's (the host's). Loaded once the room is up, and again whenever the host changes it.
   useEffect(() => {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BOUNDS, COLLIDERS, INTERACTABLES, PLAYER_RADIUS, PLAYER_START, ROOM, SEAT, type InteractionId, type RoomInteractable } from './layout';
+import { SHELF_LABEL, SHELF_MESSAGE, WINDOW_LABEL, type ThemeId } from './themes';
+import { buildTheme, type Kit, type MeshOpts, type ThemeParts } from './themeScenes';
 import { MOODS, type Mood } from './moods';
 import { createPlayer, type PlayerState } from './player';
 import { CatSim, type CatState, type Needs } from '../cat/catSim';
@@ -57,7 +59,13 @@ export class RoomEngine {
   private lampLight = new THREE.PointLight(0xffc27a, 6, 9, 2);
   private lampOn = true;
   private lampBulb!: THREE.Mesh;
+  private glow: THREE.Mesh[] = [];
   private screen!: THREE.Mesh;
+  private theme: ThemeId = 'study';
+  private themeGroup = new THREE.Group();
+  private themeTextures: THREE.Texture[] = [];
+  private themeParts: ThemeParts | null = null;
+  private mood: Mood = 'afternoon';
   private curtains: THREE.Mesh[] = [];
   private curtainsOpen = true;
   private curtainT = 1;
@@ -93,6 +101,7 @@ export class RoomEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.add(this.themeGroup);
     this.buildRoom();
     this.scene.add(this.furnitureGroup);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.lampLight, this.player.group);
@@ -157,7 +166,16 @@ export class RoomEngine {
     const c = nearestFree({ x: this.sim.pos.x, z: this.sim.pos.z }, placed, 0.2);
     if (c.x !== this.sim.pos.x || c.z !== this.sim.pos.z) { this.sim.pos = { x: c.x, y: this.sim.pos.y, z: c.z }; }
   }
+  /** Changes how the room looks (library, cafe, rooftop, study). The cat corner, desk spot and shelf spot stay where they are. */
+  setTheme(t: ThemeId) {
+    if (t === this.theme && this.themeParts) return;
+    this.theme = t;
+    this.buildRoom();
+    this.setMood(this.mood);
+  }
   setMood(m: Mood) {
+    this.mood = m;
+    this.themeParts?.onMood?.(m);
     const p = MOODS[m];
     this.scene.background = new THREE.Color(p.sky);
     this.hemi.color.set(p.hemi.sky); this.hemi.groundColor.set(p.hemi.ground); this.hemi.intensity = p.hemi.intensity;
@@ -349,6 +367,7 @@ export class RoomEngine {
   private applyLamp() {
     this.lampLight.intensity = this.lampOn ? this.lampBase : 0;
     (this.lampBulb.material as THREE.MeshStandardMaterial).emissiveIntensity = this.lampOn ? 1.5 : 0;
+    for (const gm of this.glow) (gm.material as THREE.MeshStandardMaterial).emissiveIntensity = this.lampOn ? 1.5 : 0;
     (this.screen.material as THREE.MeshStandardMaterial).emissiveIntensity = this.state === 'sitting' ? 1.2 : 0.35;
   }
   private perform(id: InteractionId) {
@@ -362,82 +381,50 @@ export class RoomEngine {
       case 'lamp': this.lampOn = !this.lampOn; this.applyLamp(); this.cb.onMessage(this.lampOn ? 'Lamp on' : 'Lamp off'); this.pulse(); break;
       case 'curtains': this.curtainsOpen = !this.curtainsOpen; this.cb.onMessage(this.curtainsOpen ? 'Curtains opened' : 'Curtains closed'); this.pulse(); break;
       case 'computer': this.cb.onMessage('Sit at the desk first to use the computer.'); break;
-      case 'bookshelf': this.cb.onMessage('Lots of books. Nothing to read yet.'); this.pulse(); break;
+      case 'bookshelf': this.cb.onMessage(SHELF_MESSAGE[this.theme]); this.pulse(); break;
     }
+  }
+  /** What can be used here: the shelf and window labels depend on the look, and the rooftop has no curtains. */
+  private interactables(): RoomInteractable[] {
+    const all = INTERACTABLES.filter((i) => i.id !== 'curtains' || this.curtains.length > 0).map((i) => i.id === 'bookshelf' ? { ...i, label: SHELF_LABEL[this.theme] } : i.id === 'curtains' ? { ...i, label: WINDOW_LABEL[this.theme] } : i);
+    return this.state === 'sitting' ? all.filter((i) => i.id === 'chair' || i.id === 'computer') : all;
   }
   private pulse() { this.state = 'interacting'; this.actionUntil = performance.now() + 700; }
 
   /* ---------- scene ---------- */
-  private box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, opts: { shadow?: boolean; rough?: number; emissive?: number } = {}) {
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.85, emissive: opts.emissive ?? 0x000000 });
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = opts.shadow !== false;
-    m.receiveShadow = true;
-    this.scene.add(m);
-    return m;
+  /** The tools a look uses to make its meshes. They all land in themeGroup. */
+  private kit(): Kit {
+    const g = this.themeGroup;
+    const mat = (color: number, o: MeshOpts) => new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.85, metalness: o.metal ?? 0, emissive: o.emissive ?? 0x000000, emissiveIntensity: o.emissiveIntensity ?? 1, map: o.map ?? null, emissiveMap: o.emissive && o.map ? o.map : null });
+    const place = (m: THREE.Mesh, x: number, y: number, z: number, o: MeshOpts) => { m.position.set(x, y, z); m.castShadow = o.shadow !== false; m.receiveShadow = true; g.add(m); return m; };
+    return {
+      w: ROOM.w, d: ROOM.d, h: ROOM.h,
+      box: (w, h, d, color, x, y, z, o = {}) => place(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, o)), x, y, z, o),
+      cyl: (rt, rb, h, color, x, y, z, o = {}) => place(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, o.seg ?? 16), mat(color, o)), x, y, z, o),
+      ball: (r, color, x, y, z, o = {}) => place(new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat(color, o)), x, y, z, o),
+      tex: (width, height, draw, repeat) => {
+        const c = document.createElement('canvas'); c.width = width; c.height = height;
+        draw(c.getContext('2d')!, width, height);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+        if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+        this.themeTextures.push(t);
+        return t;
+      },
+      add: (o) => { g.add(o); },
+    };
   }
+  /** (Re)builds the room's look. The old look is taken apart and its memory freed. */
   private buildRoom() {
-    const { w, d, h } = ROOM;
-    // Wooden floor: plank stripes baked into a small canvas texture
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const g = c.getContext('2d')!;
-    for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#b98a5b' : '#c4966a'; g.fillRect(0, i * 32, 256, 32); g.fillStyle = 'rgba(57,43,37,.25)'; g.fillRect(0, i * 32, 256, 2); }
-    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(5, 4); tex.colorSpace = THREE.SRGBColorSpace;
-    this.disposables.push(tex);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; this.scene.add(floor);
-    // Walls (front wall omitted so the overview camera can see in)
-    this.box(w, h, 0.2, 0xf5efe6, 0, h / 2, -d / 2 - 0.1, { shadow: false });
-    this.box(0.2, h, d, 0xeadfce, -w / 2 - 0.1, h / 2, 0, { shadow: false });
-    this.box(0.2, h, d, 0xeadfce, w / 2 + 0.1, h / 2, 0, { shadow: false });
-    // Window on the back wall + glow
-    this.box(2.4, 1.6, 0.06, 0xbfe3ff, 0, 1.9, -d / 2 + 0.03, { shadow: false, emissive: 0x6fa8d6 });
-    this.box(2.6, 0.08, 0.1, 0x72543e, 0, 2.74, -d / 2 + 0.05, { shadow: false });
-    this.box(2.6, 0.08, 0.1, 0x72543e, 0, 1.06, -d / 2 + 0.05, { shadow: false });
-    this.box(0.08, 1.7, 0.1, 0x72543e, 0, 1.9, -d / 2 + 0.05, { shadow: false });
-    // Curtains (scale in X to open/close)
-    for (const s of [-1, 1]) {
-      const cu = this.box(0.7, 1.9, 0.08, 0xe9b9a4, s * 1.55, 1.85, -d / 2 + 0.12, { shadow: false });
-      cu.userData.side = s; this.curtains.push(cu);
-    }
-    // Desk, chair, monitor, computer
-    this.box(2.2, 0.08, 0.9, 0x72543e, -2.5, 0.75, -3.3);
-    for (const [x, z] of [[-3.5, -3.65], [-1.5, -3.65], [-3.5, -2.95], [-1.5, -2.95]]) this.box(0.08, 0.75, 0.08, 0x5a4130, x, 0.375, z);
-    this.screen = this.box(0.9, 0.55, 0.05, 0x1a1a1a, -2.5, 1.2, -3.55, { emissive: 0x9eafbe });
-    this.box(0.12, 0.25, 0.1, 0x333333, -2.5, 0.92, -3.55);
-    this.box(0.35, 0.3, 0.45, 0x2b2b2b, -1.6, 0.94, -3.4);
-    this.box(0.5, 0.05, 0.18, 0xdddddd, -2.5, 0.8, -3.1);
-    this.box(0.55, 0.08, 0.55, 0x9eafbe, -2.5, 0.48, -2.5);
-    this.box(0.55, 0.6, 0.08, 0x9eafbe, -2.5, 0.8, -2.2);
-    this.box(0.08, 0.45, 0.08, 0x333333, -2.5, 0.22, -2.5);
-    // Bookshelf with books
-    this.box(1.8, 2.6, 0.6, 0x8a6446, 3.6, 1.3, -3.6);
-    const book = [0xe9b9a4, 0x9eafbe, 0xa9b9a0, 0xc7a889, 0x72543e];
-    for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) this.box(0.2, 0.4, 0.4, book[(r + i) % book.length], 2.95 + i * 0.26, 0.55 + r * 0.6, -3.3);
-    // Floor lamp
-    this.box(0.3, 0.05, 0.3, 0x333333, -4.4, 0.03, -3.4);
-    this.box(0.06, 1.5, 0.06, 0x333333, -4.4, 0.78, -3.4);
-    this.lampBulb = this.box(0.45, 0.35, 0.45, 0xf3d28a, -4.4, 1.65, -3.4, { shadow: false, emissive: 0xffc27a });
-    this.lampLight.position.set(-4.4, 1.7, -3.1);
-    // Plants
-    this.box(0.5, 0.45, 0.5, 0xc9a67a, -4.4, 0.225, 2.6);
-    this.box(0.4, 0.7, 0.4, 0x5f8a5a, -4.4, 0.8, 2.6);
-    this.box(0.3, 0.5, 0.3, 0x6f9a68, -4.4, 1.3, 2.6);
-    this.box(0.4, 0.4, 0.4, 0xc9a67a, 4.5, 0.2, -2.6);
-    this.box(0.3, 0.5, 0.3, 0x5f8a5a, 4.5, 0.65, -2.6);
-    // Cat tree (static furniture only)
-    this.box(1.0, 0.1, 1.0, 0xc9a67a, 4.3, 0.05, 1.2);
-    this.box(0.2, 1.6, 0.2, 0xb08a5e, 4.3, 0.85, 1.2);
-    this.box(0.9, 0.1, 0.9, 0xc9a67a, 4.3, 1.1, 1.2);
-    this.box(0.7, 0.1, 0.7, 0xc9a67a, 4.3, 1.7, 1.2);
-    // Food and water bowls
-    this.box(0.4, 0.1, 0.4, 0xe9b9a4, 1.2, 0.05, 3.6);
-    this.box(0.4, 0.1, 0.4, 0x9eafbe, 1.9, 0.05, 3.6);
-    this.foodFill = this.box(0.3, 0.06, 0.3, 0x8a5a3c, 1.2, 0.12, 3.6, { shadow: false });
-    this.waterFill = this.box(0.3, 0.06, 0.3, 0x5aa0d8, 1.9, 0.12, 3.6, { shadow: false });
-    // Rug
-    this.box(3, 0.02, 2, 0xa9b9a0, 0, 0.012, 0.5, { shadow: false });
+    for (const c of [...this.themeGroup.children]) { this.themeGroup.remove(c); disposeGroup(c); }
+    this.themeTextures.forEach((t) => t.dispose()); this.themeTextures = [];
+    this.curtains = [];
+    const parts = buildTheme(this.theme, this.kit());
+    this.themeParts = parts;
+    this.lampBulb = parts.lampBulb; this.glow = parts.glow; this.screen = parts.screen; this.curtains = parts.curtains;
+    this.foodFill = parts.foodFill; this.waterFill = parts.waterFill;
+    this.lampLight.position.set(...parts.lampAt);
+    this.lampLight.castShadow = false;
+    this.applyLamp();
   }
 
   /* ---------- loop ---------- */
@@ -497,7 +484,7 @@ export class RoomEngine {
     }
 
     // Nearby interactable (while sitting only the chair/computer remain relevant)
-    const list = this.state === 'sitting' ? INTERACTABLES.filter((i) => i.id === 'chair' || i.id === 'computer') : INTERACTABLES;
+    const list = this.interactables();
     const near = nearestInteractable(list, this.pos) as RoomInteractable | null;
     const label = near && this.state === 'sitting' && near.id === 'chair' ? { ...near, label: 'Stand up' } : near;
     if ((label?.id ?? null) !== (this.nearby?.id ?? null) || label?.label !== this.nearby?.label) { this.nearby = label; this.cb.onNearby(label); }

@@ -300,6 +300,44 @@ class FurnitureIntegrationTest {
         send(get("/api/v1/cats/me/items"), ta, null).andExpect(status().isNotFound());
     }
 
+    @Test void everyRoomLookHasItsOwnFurnitureLayout() throws Exception {
+        String theme = "/api/v1/users/me/room/theme";
+        assertEquals("study", body(send(get(theme), ta, null).andExpect(status().isOk())).get("theme").asText());
+        String inv = own(ta, "a@x.com", "armchair");
+        place(ta, ME, inv, 0, 0, 0).andExpect(status().isOk());
+        assertEquals(1, body(send(get(ME), ta, null)).size());
+        send(put(theme), ta, "{\"theme\":\"library\"}").andExpect(status().isOk()).andExpect(jsonPath("$.theme").value("library"));
+        assertEquals("library", body(send(get(theme), ta, null)).get("theme").asText());
+        assertEquals(0, body(send(get(ME), ta, null)).size(), "the library starts empty");
+        // the same spot is free in the library, and the item moves there from the study room
+        place(ta, ME, inv, 0, 0, 0).andExpect(status().isOk());
+        assertEquals(1, body(send(get(ME), ta, null)).size());
+        send(put(theme), ta, "{\"theme\":\"study\"}").andExpect(status().isOk());
+        assertEquals(0, body(send(get(ME), ta, null)).size(), "an item lives in one place at a time");
+        // each look is its own room: a second item can take a spot another look uses
+        String other = own(ta, "a@x.com", "beanbag");
+        place(ta, ME, other, 0, 0, 0).andExpect(status().isOk());
+        send(put(theme), ta, "{\"theme\":\"cafe\"}").andExpect(status().isOk());
+        place(ta, ME, inv, 0, 0, 0).andExpect(status().isOk());
+    }
+
+    @Test void onlyKnownRoomLooksAreAccepted() throws Exception {
+        String theme = "/api/v1/users/me/room/theme";
+        send(put(theme), ta, "{\"theme\":\"castle\"}").andExpect(status().isBadRequest());
+        send(put(theme), ta, "{}").andExpect(status().isBadRequest());
+        assertEquals("study", body(send(get(theme), ta, null)).get("theme").asText());
+        send(post("/api/v1/rooms"), ta, "{\"name\":\"R\",\"type\":\"public\",\"maximumMembers\":5,\"theme\":\"castle\"}").andExpect(status().isBadRequest());
+    }
+
+    @Test void theHostPicksTheLookOfASharedRoomWhenCreatingIt() throws Exception {
+        JsonNode plain = body(send(post("/api/v1/rooms"), ta, "{\"name\":\"Plain\",\"type\":\"public\",\"maximumMembers\":5}").andExpect(status().isCreated()));
+        assertEquals("study", plain.get("theme").asText());
+        JsonNode fancy = body(send(post("/api/v1/rooms"), ta, "{\"name\":\"Roof\",\"type\":\"public\",\"maximumMembers\":5,\"theme\":\"rooftop\"}").andExpect(status().isCreated()));
+        assertEquals("rooftop", fancy.get("theme").asText());
+        send(post("/api/v1/rooms/" + fancy.get("id").asText() + "/join"), tb, null).andExpect(status().isOk()).andExpect(jsonPath("$.theme").value("rooftop"));
+        send(get("/api/v1/rooms/" + fancy.get("id").asText()), tb, null).andExpect(jsonPath("$.theme").value("rooftop"));
+    }
+
     @Test void requestsNeedALogin() throws Exception {
         mvc.perform(get("/api/v1/furniture")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/furniture/purchase").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());

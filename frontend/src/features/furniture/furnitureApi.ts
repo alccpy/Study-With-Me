@@ -21,6 +21,8 @@ export const removeItem = (w: Where, inventoryId: string) => api(`${base(w)}/${i
 
 export interface Equipped { furnitureId: string; name: string; assetPath: string; effect: number }
 export interface CatItems { food: Equipped | null; water: Equipped | null; toy: Equipped | null }
+export const getRoomTheme = () => api<{ theme: string }>('/users/me/room/theme');
+export const setRoomTheme = (theme: string) => api<{ theme: string }>('/users/me/room/theme', { method: 'PUT', body: { theme } });
 export const getCatItems = () => api<CatItems>('/cats/me/items');
 /** Equip (an owned item id) or take off (null) the cat's food, water or toy. Fields left out stay as they are. */
 export async function equipCatItems(change: Partial<Record<'food' | 'water' | 'toy', string | null>>) {

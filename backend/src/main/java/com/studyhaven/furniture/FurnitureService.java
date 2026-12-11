@@ -71,9 +71,24 @@ public class FurnitureService {
 
     // ---------- layouts ----------
 
-    public List<Placed> personal(UUID me) { return layout(null, me); }
+    public static final java.util.Set<String> THEMES = java.util.Set.of("study", "library", "cafe", "rooftop");
 
-    public List<Placed> shared(UUID me, UUID roomId) { access.requireMember(roomId, me); return layout(roomId, null); }
+    /** The look of your personal room. Each look has its own furniture layout. */
+    public String theme(UUID me) {
+        List<String> t = jdbc.queryForList("select room_theme from user_profiles where user_id = ?", String.class, me);
+        return t.isEmpty() ? "study" : t.get(0);
+    }
+
+    @Transactional
+    public String setTheme(UUID me, String theme) {
+        if (theme == null || !THEMES.contains(theme)) throw ApiException.badRequest("theme", "Choose one of: study, library, cafe, rooftop.");
+        if (jdbc.update("update user_profiles set room_theme = ?, updated_at = now() where user_id = ?", theme, me) == 0) throw ApiException.notFound("Profile not found.");
+        return theme;
+    }
+
+    public List<Placed> personal(UUID me) { return layout(null, me, theme(me)); }
+
+    public List<Placed> shared(UUID me, UUID roomId) { access.requireMember(roomId, me); return layout(roomId, null, null); }
 
     @Transactional
     public Placed place(UUID me, UUID roomId, UUID inventoryId, Place p) {
@@ -93,7 +108,7 @@ public class FurnitureService {
             List<Map<String, Object>> others = jdbc.queryForList("""
                 select rf.position_x as x, rf.position_z as z, rf.rotation_y as rot, f.width, f.depth from room_furniture rf
                 join user_inventory i on i.id = rf.inventory_id join furniture_items f on f.id = i.furniture_id
-                where rf.inventory_id <> ? and not f.walkable and (rf.room_id is not distinct from ?::uuid) and (?::uuid is not null or rf.owner_id = ?)""", inventoryId, roomId, roomId, me);
+                where rf.inventory_id <> ? and not f.walkable and (rf.room_id is not distinct from ?::uuid) and (?::uuid is not null or (rf.owner_id = ? and rf.theme = ?))""", inventoryId, roomId, roomId, me, theme(me));
             for (Map<String, Object> o : others) {
                 boolean s = Math.round(((Number) o.get("rot")).doubleValue() / (Math.PI / 2)) % 2 != 0;
                 double ow = ((Number) o.get(s ? "depth" : "width")).doubleValue(), od = ((Number) o.get(s ? "width" : "depth")).doubleValue();
@@ -103,7 +118,7 @@ public class FurnitureService {
         }
         // moving it replaces any earlier spot, in any room
         jdbc.update("delete from room_furniture where inventory_id = ?", inventoryId);
-        jdbc.update("insert into room_furniture (id, room_id, owner_id, inventory_id, position_x, position_z, rotation_y) values (?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID(), roomId, me, inventoryId, x, z, rot);
+        jdbc.update("insert into room_furniture (id, room_id, owner_id, inventory_id, position_x, position_z, rotation_y, theme) values (?, ?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID(), roomId, me, inventoryId, x, z, rot, roomId == null ? theme(me) : "study");
         Placed placed = new Placed(inventoryId, (UUID) item.get("furniture_id"), (String) item.get("name"), (String) item.get("asset_path"), w, d, walkable, x, z, rot);
         announce(roomId, me, "placed", placed);
         return placed;
@@ -124,13 +139,13 @@ public class FurnitureService {
 
     // ---------- helpers ----------
 
-    private List<Placed> layout(UUID roomId, UUID owner) {
+    private List<Placed> layout(UUID roomId, UUID owner, String theme) {
         return jdbc.query("""
             select rf.inventory_id, f.id as fid, f.name, f.asset_path, f.width, f.depth, f.walkable, rf.position_x, rf.position_z, rf.rotation_y
             from room_furniture rf join user_inventory i on i.id = rf.inventory_id join furniture_items f on f.id = i.furniture_id
-            where (rf.room_id is not distinct from ?::uuid) and (?::uuid is not null or rf.owner_id = ?) order by rf.placed_at, rf.id""",
+            where (rf.room_id is not distinct from ?::uuid) and (?::uuid is not null or (rf.owner_id = ? and rf.theme = ?)) order by rf.placed_at, rf.id""",
             (rs, n) -> new Placed(rs.getObject("inventory_id", UUID.class), rs.getObject("fid", UUID.class), rs.getString("name"), rs.getString("asset_path"), rs.getDouble("width"), rs.getDouble("depth"),
-                rs.getBoolean("walkable"), rs.getDouble("position_x"), rs.getDouble("position_z"), rs.getDouble("rotation_y")), roomId, roomId, owner);
+                rs.getBoolean("walkable"), rs.getDouble("position_x"), rs.getDouble("position_z"), rs.getDouble("rotation_y")), roomId, roomId, owner, theme);
     }
 
     private void requireHost(UUID me, UUID roomId) {
