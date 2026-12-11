@@ -367,3 +367,10 @@ Each event should include an event ID, event type, room ID when applicable, send
 ## Phase 12d: presence heartbeats
 
 - The WebSocket broker and the game both send STOMP heartbeats every 25 seconds. A connection that goes silent (a laptop asleep, wifi gone) is closed by the server after about three missed beats (roughly 75 to 90 seconds), which removes the person from the room's "here" list. Before this, only a clean disconnect did.
+
+## Phase 12e — Customizable character
+
+- Migration `V16__character_look.sql`: `user_profiles.look jsonb` (null until the account has made its character).
+- A `Look` is 12 required integers: body (0 female, 1 male), skin 0–7, hairStyle 0–7 (7 = bald), hairColor 0–9, topStyle 0–4 (4 = dress), topColor 0–11, bottomStyle 0–3, bottomColor 0–11, shoeStyle 0–2, shoeColor 0–9, hatStyle 0–8 (0 = none), hatColor 0–9. A missing or out-of-range field is a 400. Everything is free.
+- `GET /api/v1/users/me/appearance` → `{look}` (`look` is null for a new account); `PUT` replaces it. After a PUT the live presence entry is updated and `player.look.updated {look}` is published to the player's rooms; `player.entered`/presence snapshots carry `look`.
+- Frontend: a blocking "Create your character" screen is shown by `CharacterGate` in the logged-in shell to every account with no look (new accounts and existing ones after this update); it cannot be skipped. The look is edited later on Customization → Character. Your own avatar and everyone else's are built from the look (`room/player.ts`); a player without a look falls back to a colour picked from their id.

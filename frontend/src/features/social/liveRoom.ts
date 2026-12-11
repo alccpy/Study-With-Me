@@ -1,12 +1,13 @@
 import { Client } from '@stomp/stompjs';
 import { freshAccessToken } from '../../services/http';
 import type { TimerState } from '../productivity/timerState';
+import { toLook, type Look } from '../character/look';
 
 export type ActivityStatus = 'idle' | 'focus' | 'break';
 export type ConnState = 'connecting' | 'live' | 'reconnecting' | 'closed';
 /** What you may see of someone else's cat: how it looks, its name, where it is and what it is doing. Never its needs. */
 export interface LiveCat { variantId: number; name: string; x: number; z: number; heading: number; state: string }
-export interface LivePlayer { id: string; username: string; displayName: string; x: number; z: number; heading: number; moving: boolean; status: ActivityStatus; cat: LiveCat | null }
+export interface LivePlayer { id: string; username: string; displayName: string; x: number; z: number; heading: number; moving: boolean; status: ActivityStatus; cat: LiveCat | null; look: Look | null }
 
 export interface RoomEvent { id: string; type: string; roomId: string; senderId: string; timestamp: string; payload: Record<string, unknown> }
 
@@ -26,9 +27,9 @@ export function toCat(w: unknown): LiveCat | null {
   if (typeof c.name !== 'string' || !c.name.trim() || typeof c.state !== 'string' || !CAT_STATES.has(c.state)) return null;
   return { variantId: c.variantId, name: c.name.slice(0, 40), x: num(c.x), z: num(c.z, 1.5), heading: num(c.heading), state: c.state };
 }
-interface WirePlayer { person?: { id?: string; username?: string; displayName?: string }; x?: unknown; z?: unknown; heading?: unknown; moving?: unknown; status?: unknown; cat?: unknown }
+interface WirePlayer { person?: { id?: string; username?: string; displayName?: string }; x?: unknown; z?: unknown; heading?: unknown; moving?: unknown; status?: unknown; cat?: unknown; look?: unknown }
 const toPlayer = (w: WirePlayer): LivePlayer | null => (w.person?.id && w.person.username
-  ? { id: w.person.id, username: w.person.username, displayName: w.person.displayName ?? w.person.username, x: num(w.x), z: num(w.z, 1.5), heading: num(w.heading), moving: w.moving === true, status: isStatus(w.status) ? w.status : 'idle', cat: toCat(w.cat) }
+  ? { id: w.person.id, username: w.person.username, displayName: w.person.displayName ?? w.person.username, x: num(w.x), z: num(w.z, 1.5), heading: num(w.heading), moving: w.moving === true, status: isStatus(w.status) ? w.status : 'idle', cat: toCat(w.cat), look: toLook(w.look) }
   : null);
 
 /** Applies one server event to the set of people in the room (you are not in it: you are drawn locally). Pure, so it is easy to test. */
@@ -47,6 +48,11 @@ export function applyEvent(players: ReadonlyMap<string, LivePlayer>, e: RoomEven
     case 'player.position.updated': {
       const q = next.get(e.senderId);
       if (q) next.set(q.id, { ...q, x: num(p.x, q.x), z: num(p.z, q.z), heading: num(p.heading, q.heading), moving: p.moving === true });
+      break;
+    }
+    case 'player.look.updated': {
+      const q = next.get(e.senderId), l = toLook(p.look);
+      if (q && l) next.set(q.id, { ...q, look: l });
       break;
     }
     case 'cat.state.updated': {

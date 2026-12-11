@@ -5,6 +5,7 @@ import { SHELF_LABEL, SHELF_MESSAGE, WINDOW_LABEL, type ThemeId } from './themes
 import { buildTheme, type Kit, type MeshOpts, type ThemeParts } from './themeScenes';
 import { MOODS, type Mood } from './moods';
 import { createPlayer, type PlayerState } from './player';
+import { DEFAULT_LOOK, lookFromId, sameLook, type Look } from '../character/look';
 import { CatSim, type CatState, type Needs } from '../cat/catSim';
 import { createCatModel } from '../cat/catModel';
 import { createCatWorld } from '../cat/world';
@@ -31,11 +32,9 @@ export interface RoomCallbacks {
 export interface RemoteCatView { variantId: number; name: string; x: number; z: number; heading: number; state: string }
 
 /** What the engine needs to draw another person in the room. */
-export interface RemotePlayerView { id: string; name: string; x: number; z: number; heading: number; moving: boolean; status: string; cat: RemoteCatView | null }
+export interface RemotePlayerView { id: string; name: string; x: number; z: number; heading: number; moving: boolean; status: string; look: Look | null; cat: RemoteCatView | null }
 interface RemoteCat { model: ReturnType<typeof createCatModel>; fake: CatSim; label: THREE.Sprite; name: string; variantId: number; tx: number; tz: number; th: number }
-interface Remote { player: ReturnType<typeof createPlayer>; label: THREE.Sprite; tx: number; tz: number; th: number; moving: boolean; name: string; status: string; cat: RemoteCat | null }
-const SHIRTS = [0x4f7ea8, 0xa85f6f, 0x6f9a62, 0x9a7ab8, 0xc4953f, 0x4f9a98, 0xb86e3c, 0x7d7f8e];
-const shirtFor = (id: string) => SHIRTS[[...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % SHIRTS.length];
+interface Remote { player: ReturnType<typeof createPlayer>; label: THREE.Sprite; tx: number; tz: number; th: number; moving: boolean; name: string; status: string; look: Look; cat: RemoteCat | null }
 const STATUS_TEXT: Record<string, string> = { focus: ' · focusing', break: ' · on a break' };
 export type CameraMode = 'overview' | 'follow';
 type CatAction = 'pet' | 'feed' | 'water';
@@ -47,7 +46,7 @@ export class RoomEngine {
   private clock = new THREE.Clock();
   private raf = 0;
   private keys = new Set<string>();
-  private player = createPlayer();
+  private player = createPlayer(DEFAULT_LOOK);
   private remotes = new Map<string, Remote>();
   private lastCatSent = { x: NaN, z: NaN, h: NaN, state: '', at: -99, key: '' };
   private lastSent = { x: NaN, z: NaN, h: NaN, moving: false, at: 0 };
@@ -192,6 +191,8 @@ export class RoomEngine {
     this.applyLamp();
   }
   setCameraMode(m: CameraMode) { this.mode = m; }
+  /** Changes what your own character looks like. */
+  setLook(look: Look) { this.player.setLook(look); }
   /** Petting: walk up to your cat if it is not right beside you, then squat down and stroke it. Another person's cat is petted where you stand. */
   petCat() {
     if (this.catNear()) { this.startCatAction('pet', this.sim.pos, 0.9, this.sim.pos); return; }
@@ -307,12 +308,14 @@ export class RoomEngine {
       const text = p.name + (STATUS_TEXT[p.status] ?? '');
       if (r && (r.name !== p.name || r.status !== p.status)) { r.player.group.remove(r.label); this.disposeLabel(r.label); r.label = this.makeLabel(text); r.player.group.add(r.label); r.name = p.name; r.status = p.status; }
       if (!r) {
-        const player = createPlayer(shirtFor(p.id)); const label = this.makeLabel(text);
+        const look = p.look ?? lookFromId(p.id); const player = createPlayer(look); const label = this.makeLabel(text);
         player.group.add(label); player.group.position.set(p.x, 0, p.z); player.group.rotation.y = p.heading;
         this.scene.add(player.group);
-        r = { player, label, tx: p.x, tz: p.z, th: p.heading, moving: p.moving, name: p.name, status: p.status, cat: null };
+        r = { player, label, tx: p.x, tz: p.z, th: p.heading, moving: p.moving, name: p.name, status: p.status, look, cat: null };
         this.remotes.set(p.id, r);
       }
+      const wanted = p.look ?? lookFromId(p.id);
+      if (!sameLook(r.look, wanted)) { r.look = wanted; r.player.setLook(wanted); }
       r.tx = p.x; r.tz = p.z; r.th = p.heading; r.moving = p.moving;
       this.syncRemoteCat(r, p.cat);
     }
@@ -337,7 +340,7 @@ export class RoomEngine {
   private dropRemote(id: string, r: Remote) {
     this.scene.remove(r.player.group); this.remotes.delete(id); this.disposeLabel(r.label);
     if (r.cat) this.dropCat(r.cat);
-    r.player.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    r.player.dispose();
   }
   private updateRemotes(dt: number, t: number) {
     const k = Math.min(1, dt * 10);

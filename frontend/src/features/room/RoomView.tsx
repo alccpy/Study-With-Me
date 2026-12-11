@@ -1,3 +1,4 @@
+import { useCharacter } from '../character/CharacterProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../app/AuthContext';
 import { useSettings } from '../../app/SettingsContext';
@@ -102,10 +103,12 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
   }, [roomId, ok, uid]);
   useEffect(() => { if (conn === 'live') { live.current?.sendStatus(myStatus); engine.current?.announcePosition(); } }, [conn, myStatus, engineUp]);
   useEffect(() => {
-    engine.current?.setRemotePlayers([...players.values()].map((p) => ({ id: p.id, name: p.displayName, x: p.x, z: p.z, heading: p.heading, moving: p.moving, status: p.status, cat: p.cat })));
+    engine.current?.setRemotePlayers([...players.values()].map((p) => ({ id: p.id, name: p.displayName, x: p.x, z: p.z, heading: p.heading, moving: p.moving, status: p.status, look: p.look, cat: p.cat })));
   }, [players, engineUp]);
 
   useEffect(() => { engine.current?.setReducedMotion(reducedMotion); }, [reducedMotion, ok]);
+  const { look: myLook } = useCharacter();
+  useEffect(() => { if (myLook) engine.current?.setLook(myLook); }, [myLook, engineUp]);
 
   // What is equipped on your cat (food, water, toy). Your own cat only; the toy shows in your own view.
   useEffect(() => {

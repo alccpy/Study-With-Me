@@ -3,6 +3,7 @@ import { Card } from '../../components/ui';
 import { notifyProgress } from '../rewards/rewardsApi';
 import { useRewards } from '../rewards/RewardsProvider';
 import { COLLIDERS, ROOM } from '../room/layout';
+import { CharacterTab } from '../character/CharacterPanels';
 import { THEMES, themeName } from '../room/themes';
 import { boxOf, firstFreeSpot, problemWith, PROBLEM_TEXT, snap, turn, type PlacedLike } from './furnitureLayout';
 import {
@@ -40,7 +41,7 @@ function ShopList({ items, label, coins, busy, buy }: { items: ShopItem[]; label
   );
 }
 
-type Tab = 'shop' | 'inventory' | 'editor';
+type Tab = 'shop' | 'inventory' | 'editor' | 'character';
 
 export default function Customization() {
   const [tab, setTab] = useState<Tab>('shop');
@@ -77,7 +78,7 @@ export default function Customization() {
       <h1>Customization</h1>
       <p className="muted">Coins: <b data-testid="coins">{summary ? summary.coins : '…'}</b>. You can own one of each item; purchases are final.</p>
       <div role="tablist" aria-label="Customization" className="tabs">
-        {([['shop', 'Shop'], ['inventory', 'Inventory'], ['editor', 'Room editor']] as [Tab, string][]).map(([id, label]) =>
+        {([['shop', 'Shop'], ['inventory', 'Inventory'], ['editor', 'Room editor'], ['character', 'Character']] as [Tab, string][]).map(([id, label]) =>
           <button key={id} role="tab" type="button" className="btn btn-secondary" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
       </div>
       <p role="alert" className="form-error">{error}</p>
@@ -113,6 +114,7 @@ export default function Customization() {
           {inv && inv.length > 0 && <p className="small muted">Furniture is placed in the Room editor. Food, water and a toy are used on your cat; a new one replaces the one before. Without any, your cat has plain kibble and tap water.</p>}
         </Card>
       )}
+      {tab === 'character' && <CharacterTab />}
       {tab === 'editor' && <Editor inventory={inv} reload={load} />}
     </>
   );

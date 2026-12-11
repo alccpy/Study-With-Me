@@ -221,3 +221,20 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .room-extras.in-full { display: none; }
 .room-extras.in-full.open { display: block; position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); overflow-y: auto; z-index: 15; background: var(--bg, var(--surface-2)); padding: 12px; box-shadow: -4px 0 16px rgba(0,0,0,.35); }
 .room-extras-close { float: right; }
+
+/* Character maker */
+.character-setup { max-width: 980px; margin: 0 auto; padding: 24px 16px; }
+.character-editor { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 20px; align-items: start; }
+.character-stage { position: sticky; top: 8px; background: var(--surface); border-radius: 14px; padding: 8px; }
+.character-preview { width: 100%; height: 380px; display: block; }
+.character-controls { display: grid; gap: 12px; }
+.character-controls fieldset { border: 1px solid var(--accent); border-radius: 12px; padding: 8px 14px 12px; margin: 0; }
+.character-controls legend { font-weight: 600; padding: 0 6px; }
+.character-controls .field label { display: flex; flex-direction: column; font-size: 13px; gap: 2px; margin: 6px 0; }
+.character-controls select { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--muted); border-radius: 8px; padding: 4px 6px; }
+.seg { display: flex; gap: 6px; }
+.seg .btn.on { background: var(--accent); color: var(--on-accent); }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--muted); cursor: pointer; padding: 0; }
+.swatch.on { box-shadow: 0 0 0 3px var(--accent); }
+@media (max-width: 760px) { .character-editor { grid-template-columns: 1fr; } .character-stage { position: static; } }

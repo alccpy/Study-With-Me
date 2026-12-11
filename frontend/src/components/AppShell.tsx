@@ -4,6 +4,8 @@ import MusicPlayer from '../features/audio/MusicPlayer';
 import TimerDock from '../features/productivity/TimerDock';
 import { ProductivityProvider } from '../features/productivity/ProductivityProvider';
 import { RewardsProvider, useRewards } from '../features/rewards/RewardsProvider';
+import { CharacterProvider, useCharacter } from '../features/character/CharacterProvider';
+import { CharacterSetup } from '../features/character/CharacterPanels';
 import { Button } from './ui';
 
 export const NAV = [
@@ -23,7 +25,17 @@ export function RequireAuth() {
   const loc = useLocation();
   if (status === 'loading') return <main className="auth"><p role="status">Loading…</p></main>;
   // The provider lives inside the logged-in area only, so public pages (reset password, verify email) never remount when the session resolves.
-  return session ? <ProductivityProvider><RewardsProvider><AppShell /></RewardsProvider></ProductivityProvider> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  return session ? <ProductivityProvider><RewardsProvider><CharacterProvider><CharacterGate /></CharacterProvider></RewardsProvider></ProductivityProvider> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+}
+
+/** Nobody gets into the game without a character: the first login after this update (or after registering) goes through the setup screen. */
+function CharacterGate() {
+  const { status, look, retry } = useCharacter();
+  const { logout } = useAuth();
+  if (status === 'loading') return <main className="auth"><p role="status">Loading…</p></main>;
+  if (status === 'error') return <main className="auth"><p role="alert">Could not load your character.</p><Button onClick={retry}>Try again</Button> <Button variant="secondary" onClick={() => void logout()}>Log out</Button></main>;
+  if (!look) return <CharacterSetup />;
+  return <AppShell />;
 }
 
 function AppShell() {

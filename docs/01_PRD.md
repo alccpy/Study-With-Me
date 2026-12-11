@@ -239,3 +239,6 @@ Make studying more enjoyable and sustainable by allowing users to enter a person
 8. User settings and progress persist after logging out and returning.
 
 9. Core functional and security tests pass.
+
+### Addition (approved by the user): customizable character
+Every account makes a character on first login (female or male, skin tone, hair, top, bottoms, shoes, optional hat or head decoration; all free). It can be edited later on the Customization page, and other players in a room see it.
