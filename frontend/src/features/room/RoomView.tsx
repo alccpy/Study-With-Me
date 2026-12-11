@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../app/AuthContext';
 import { useSettings } from '../../app/SettingsContext';
 import { useAudio } from '../audio/AudioProvider';
@@ -135,6 +135,26 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
     return () => { alive = false; bus.current.delete(hear); };
   }, [engineUp, roomId, uid]);
 
+  // Full screen: the room fills the screen and the music player, timer and notices stay on top of it. Esc or the button brings the page back.
+  const [full, setFull] = useState(false);
+  const setFullScreen = useCallback((on: boolean) => {
+    setFull(on);
+    if (on) void document.documentElement.requestFullscreen?.().catch(() => undefined);   // if the browser refuses, the room still fills the window
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    document.documentElement.setAttribute('data-room-full', '');
+    const onChange = () => { if (!document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    document.addEventListener('fullscreenchange', onChange); window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange); window.removeEventListener('keydown', onKey);
+      document.documentElement.removeAttribute('data-room-full');
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, [full]);
+
   if (!ok) return <div className="stage" role="alert">3D graphics (WebGL) are not available in this browser.</div>;
 
   const variant = findVariant(cat?.variantId ?? 1);
@@ -144,6 +164,7 @@ export default function RoomView({ roomId = null, onRemoved }: { roomId?: string
     <div className="room">
       <canvas ref={canvas} className="room-canvas" aria-label="3D study room. Move with W A S D or the arrow keys, interact with E." />
       <div className="room-panel">
+        <button type="button" className="btn btn-secondary" aria-pressed={full} onClick={() => setFullScreen(!full)}>{full ? 'Exit full screen (Esc)' : '⛶ Full screen'}</button>
         <label>Lighting
           <select value={mood} onChange={(e) => { const m = e.target.value as Mood; setMood(m); engine.current?.setMood(m); }}>
             {(Object.keys(MOODS) as Mood[]).map((m) => <option key={m} value={m}>{MOODS[m].label}</option>)}

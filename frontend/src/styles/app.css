@@ -213,3 +213,6 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .furn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .furn-list { display: grid; gap: 6px; }
 .furn-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* Room full screen: the room covers the page; the music player (z 20), timer and notices (z 20-30) stay above it. */
+:root[data-room-full] .room { position: fixed; inset: 0; height: auto; min-height: 0; border-radius: 0; z-index: 10; }
